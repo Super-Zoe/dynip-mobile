@@ -48,10 +48,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 20, 32, 24)
         }
-        val scroll = ScrollView(this).apply {
-            addView(root, ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT))
-        }
+        val scroll = ScrollView(this).apply { addView(root) }
 
         // ① 公网 IP：进入页面即可看到，单独成卡、最显眼
         val ipCard = LinearLayout(this).apply {
