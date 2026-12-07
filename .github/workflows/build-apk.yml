@@ -4,6 +4,13 @@ on:
   push:
     branches: [master, main]
     tags: ['v*']
+    # 纯文档/图片改动不触发构建，避免无意义地重建 APK。
+    # 注意：若一次 push 同时包含代码改动，仍会触发（只要有一个非忽略文件变更）。
+    # tag 推送不受 paths-ignore 影响，v* 仍会构建。
+    paths-ignore:
+      - 'README.md'
+      - '*.md'
+      - 'docs/**'
   workflow_dispatch:
 
 env:
