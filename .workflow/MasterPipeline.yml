@@ -1,0 +1,29 @@
+version: '1.0'
+name: dynip-mobile-apk
+displayName: 构建 DynIP Mobile APK
+# 说明（重要）：
+# Gitee Go 流水线通常在网页可视化编排后，由平台生成同名 yml 到 .workflow/ 目录。
+# 本文件仅作为“命令与产物路径”的参考模板；具体镜像(Android SDK + JDK17 + Gradle)
+# 请在你账号的 Gitee Go 网页里选择可用镜像后，把下面 commands 原样填进去。
+# 本机无 Java/Gradle/Android SDK，无法生成 gradle-wrapper.jar，因此命令用系统 gradle。
+triggers:
+  push:
+    branches:
+      precise:
+        - master
+        - main
+stages:
+  - stage: build
+    displayName: 编译 APK
+    trigger: auto
+    steps:
+      - step: build@docker
+        name: build_apk
+        displayName: Gradle 构建
+        # image 字段：请在 Gitee Go 网页选择带 Android SDK + JDK 17 的构建镜像后填写
+        commands:
+          - gradle --no-daemon clean assembleRelease
+        artifacts:
+          - name: APK
+            path:
+              - ./app/build/outputs/apk/release/app-release.apk

@@ -1,0 +1,130 @@
+package com.example.dynip.cloud
+
+import com.example.dynip.core.*
+
+/**
+ * 腾讯云轻量防火墙：新增/删除「App 独立前缀」规则，与 fnOS 的 DynIP- 完全隔离。
+ * 开启：新增一条 DynIPMobile-<ports> 规则放行当前 IP/32
+ * 关闭：按记录精确删除这一条
+ */
+class LighthouseClient(private val cfg: SecureConfig) {
+
+    private val host = "lighthouse.tencentcloudapi.com"
+    private val endpoint = "https://$host/"
+    private val service = "lighthouse"
+    private val version = "2020-03-24"
+
+    data class Rule(val protocol: String, val port: String, val cidr: String, val action: String, val desc: String)
+
+    private fun call(action: String, payload: String): org.json.JSONObject {
+        val auth = Tc3Signer.sign(
+            cfg.tcSecretId, cfg.tcSecretKey, service, host, cfg.tcRegion, action, payload
+        )
+        val headers = mapOf(
+            "Authorization" to auth.authorization,
+            "Content-Type" to "application/json; charset=utf-8",
+            "Host" to host,
+            "X-TC-Action" to action,
+            "X-TC-Version" to version,
+            "X-TC-Timestamp" to auth.timestamp,
+            "X-TC-Region" to cfg.tcRegion
+        )
+        val resp = J.response(Net.postJson(endpoint, payload, headers))
+        J.error(resp)?.let { throw RuntimeException("轻量 $action 失败: $it") }
+        return resp
+    }
+
+    /** 拉取当前 IP 的 /32 规则是否已存在（按描述前缀 + CIDR 判断） */
+    private fun findOurRule(ip: String, desc: String): Rule? {
+        var offset = 0
+        val total: Int
+        while (true) {
+            val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
+            val resp = call("DescribeFirewallRules", payload)
+            val rules = J.arr(resp, "FirewallRules")
+            for (i in 0 until rules.length()) {
+                val o = rules.getJSONObject(i)
+                val d = o.optString("FirewallRuleDescription", "")
+                if (!d.startsWith(RuleState.LH_PREFIX)) continue
+                val cidr = o.optString("CidrBlock", "")
+                if (cidr == "$ip/32" && d == desc) {
+                    return Rule(
+                        o.optString("Protocol", "TCP"),
+                        o.optString("Port", ""),
+                        cidr,
+                        o.optString("Action", "ACCEPT"),
+                        d
+                    )
+                }
+            }
+            total = resp.optInt("TotalCount", 0)
+            offset += 100
+            if (offset >= total) break
+        }
+        return null
+    }
+
+    /** 开启：确保规则存在。返回 (cidr, desc) 供状态记录 */
+    fun add(ip: String): Pair<String, String> {
+        val desc = "${RuleState.LH_PREFIX}${cfg.lhPorts.replace(",", "_")}".take(64)
+        val cidr = "$ip/32"
+        if (findOurRule(ip, desc) != null) {
+            L.d("轻量规则已存在，跳过新增: $cidr")
+            return cidr to desc
+        }
+        val rule = Rule("TCP", cfg.lhPorts, cidr, "ACCEPT", desc)
+        val payload = buildCreatePayload(rule)
+        call("CreateFirewallRules", payload)
+        L.d("轻量规则已新增: $cidr $desc")
+        return cidr to desc
+    }
+
+    /** 关闭：删除记录中的那条规则 */
+    fun remove(cidr: String, desc: String) {
+        if (cidr.isBlank() || desc.isBlank()) {
+            L.d("轻量无记录规则，跳过删除")
+            return
+        }
+        // 从云端按 desc+cidr 精确定位，避免删错；用创建时的端口
+        var offset = 0
+        while (true) {
+            val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
+            val resp = call("DescribeFirewallRules", payload)
+            val rules = J.arr(resp, "FirewallRules")
+            var found: Rule? = null
+            for (i in 0 until rules.length()) {
+                val o = rules.getJSONObject(i)
+                val d = o.optString("FirewallRuleDescription", "")
+                val c = o.optString("CidrBlock", "")
+                if (d == desc && c == cidr) {
+                    found = Rule(
+                        o.optString("Protocol", "TCP"),
+                        o.optString("Port", ""),
+                        c,
+                        o.optString("Action", "ACCEPT"),
+                        d
+                    )
+                    break
+                }
+            }
+            if (found != null) {
+                call("DeleteFirewallRules", buildDeletePayload(found))
+                L.d("轻量规则已删除: $cidr $desc")
+                return
+            }
+            val total = resp.optInt("TotalCount", 0)
+            offset += 100
+            if (offset >= total) break
+        }
+        L.d("轻量规则未找到（可能已被删），跳过: $cidr")
+    }
+
+    private fun buildCreatePayload(r: Rule): String =
+        """{"InstanceId":"${cfg.lhInstanceId}","FirewallRules":[${ruleJson(r)}]}"""
+
+    private fun buildDeletePayload(r: Rule): String =
+        """{"InstanceId":"${cfg.lhInstanceId}","FirewallRules":[${ruleJson(r)}]}"""
+
+    private fun ruleJson(r: Rule): String =
+        """{"Protocol":"${r.protocol}","Port":"${r.port}","CidrBlock":"${r.cidr}","Action":"${r.action}","FirewallRuleDescription":"${r.desc}"}"""
+}

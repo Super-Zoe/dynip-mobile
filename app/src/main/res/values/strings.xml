@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DynIP Mobile</string>
+    <string name="switch_enable">放行当前公网 IP</string>
+    <string name="status_off">未启用</string>
+    <string name="status_on">已放行</string>
+    <string name="btn_settings">配置密钥</string>
+    <string name="btn_rules">规则管理</string>
+    <string name="hint_ip">当前公网 IP：获取中…</string>
+</resources>

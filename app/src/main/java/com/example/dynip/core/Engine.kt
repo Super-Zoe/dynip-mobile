@@ -1,0 +1,91 @@
+package com.example.dynip.core
+
+import com.example.dynip.cloud.EdgeOneClient
+import com.example.dynip.cloud.EsaClient
+import com.example.dynip.cloud.LighthouseClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 总调度：开关式临时放行。
+ * enable：取当前公网 IP → 三处各自新增独立规则 → 落地状态
+ * disable：按状态精确删除三处的独立规则 → 清空状态
+ *
+ * 尽最大努力：某一处失败不回滚其他处，但会如实记录，方便到控制台清理。
+ */
+class Engine(private val cfg: SecureConfig, private val state: RuleState) {
+
+    data class Result(val ok: Boolean, val message: String)
+
+    suspend fun enable(useLh: Boolean, useEo: Boolean, useEsa: Boolean): Result = withContext(Dispatchers.IO) {
+        try {
+            val missing = cfg.isReady(useLh, useEo, useEsa)
+            if (missing != null) return@withContext Result(false, "配置未完成: $missing")
+
+            L.d("=== 开启：放行当前公网 IP ===")
+            val ip = IpFetcher.fetch()
+            L.d("当前公网 IP: $ip（注意：流量下多为 CGNAT 共享出口）")
+
+            var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""
+            val errors = mutableListOf<String>()
+
+            if (useLh) {
+                try {
+                    val r = LighthouseClient(cfg).add(ip)
+                    cidr = r.first; lhDesc = r.second
+                } catch (e: Exception) { errors.add("轻量: ${e.message}"); L.e("轻量失败: ${e.message}") }
+            }
+            if (useEo) {
+                try { eoName = EdgeOneClient(cfg).add(ip) }
+                catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
+            }
+            if (useEsa) {
+                try { esaId = EsaClient(cfg).add(ip) }
+                catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
+            }
+
+            state.save(RuleState.State(
+                enabled = true, ip = ip,
+                lhCidr = cidr, lhDesc = lhDesc,
+                eoRuleName = eoName, esaRuleId = esaId
+            ))
+
+            if (errors.isEmpty()) Result(true, "已放行 $ip（轻量/EO/ESA 全部成功）")
+            else Result(false, "部分成功，IP=$ip；失败: ${errors.joinToString("; ")}")
+        } catch (e: Exception) {
+            L.e("开启异常: ${e.message}")
+            Result(false, "开启失败: ${e.message}")
+        }
+    }
+
+    suspend fun disable(): Result = withContext(Dispatchers.IO) {
+        try {
+            val s = state.load()
+            L.d("=== 关闭：撤销放行 ===")
+            if (!s.enabled && s.ip.isBlank()) {
+                return@withContext Result(true, "当前没有已放行的规则")
+            }
+            val errors = mutableListOf<String>()
+
+            if (s.lhCidr.isNotBlank()) {
+                try { LighthouseClient(cfg).remove(s.lhCidr, s.lhDesc) }
+                catch (e: Exception) { errors.add("轻量: ${e.message}"); L.e("轻量删除失败: ${e.message}") }
+            }
+            if (s.eoRuleName.isNotBlank()) {
+                try { EdgeOneClient(cfg).remove(s.eoRuleName) }
+                catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO删除失败: ${e.message}") }
+            }
+            if (s.esaRuleId.isNotBlank()) {
+                try { EsaClient(cfg).remove(s.esaRuleId) }
+                catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA删除失败: ${e.message}") }
+            }
+
+            state.clear()
+            if (errors.isEmpty()) Result(true, "已撤销放行（IP=${s.ip}）")
+            else Result(false, "已清空本地状态，但删除时出错: ${errors.joinToString("; ")}")
+        } catch (e: Exception) {
+            L.e("关闭异常: ${e.message}")
+            Result(false, "关闭失败: ${e.message}")
+        }
+    }
+}

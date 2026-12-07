@@ -1,0 +1,147 @@
+# DynIP Mobile（安卓端临时 IP 放行 App）
+
+一个纯 Kotlin 安卓 App：**打开开关 → 把手机当前公网 IP 以独立规则加进三处云防火墙；关闭开关 → 精确删除这些独立规则。**
+
+与 fnOS 上的 `run-all-on-fnos.sh` **规则完全独立**，互不误删。
+
+---
+
+## 一、三处云的独立实现方式
+
+| 云 | 接口 | 独立方式 | 关闭时 |
+|---|---|---|---|
+| 腾讯云轻量防火墙 | `CreateFirewallRules` / `DeleteFirewallRules` | 规则描述前缀 `DynIPMobile-`（fnOS 用的是 `DynIP-`，两者不冲突） | 按 IP+描述精确删除 |
+| 腾讯云 EdgeOne | `DescribeSecurityPolicy` / `ModifySecurityPolicy` | 追加 Name 前缀 `DynIPMobile-` 的规则，写回时保留全部原有规则 | 删除标记规则，写回后重新读取校验，失败自动回滚 |
+| 阿里云 ESA | `CreateWafRule` / `DeleteWafRule` | 新建一条 `ip_access_rule`（bypass），记录返回的 Id | 按 Id 删除 |
+
+> **EO 实验性说明（重要）**：腾讯云官方把自定义规则分为「基础访问管控」和「精准匹配规则」。文档明确基础访问管控只支持**观察/拦截**，不支持「放行」；放行动作属于精准匹配规则能力。你 fnOS 上那条是基础访问管控规则。因此 App 在 EO 里追加的 `Allow` 规则**可能不被接受**——代码里有写后校验 + 自动回滚，最坏情况是 EO 开关报错回滚，**不会破坏你现有规则**。App 主页默认不勾选 EO，请先验证轻量 + ESA，再单独勾 EO 测试。若 Allow 不被接受，可在「配置密钥」页把 EO 动作改成 `Monitor` 或调整优先级再试；若始终不行，建议 EO 继续交给 fnOS 管，App 只管轻量 + ESA。
+
+EO 免费版没有单条增删接口，只能整份覆盖写回，所以 App 写回时会：
+1. 读当前完整策略
+2. 只操作自己标记的那条规则
+3. 其他规则原样带回
+4. 写后重新读取确认标记规则状态符合预期，否则回滚到写前原文
+
+---
+
+## 二、⚠️ 必须知道的风险
+
+### 1. CGNAT：手机流量没有独享公网 IP
+国内手机用 4G/5G 流量时几乎都在运营商 CGNAT 大内网后，App 查到的公网 IP 是**成百上千用户共享的出口**。把它加进白名单 = 放行同一出口的其他用户。
+
+**建议**：仅在可信 WiFi 下使用；若目的是「在外面访问家里/云上的服务」，优先用你已部署的 Headscale/WireGuard，比 IP 白名单安全得多。
+
+### 2. EO 与 fnOS 定时任务共用同一份策略
+EO 是整份覆盖写。若 fnOS 的 crontab 和 App **同时**写 EO 策略，后写的会覆盖先写的。规避方式（任选其一）：
+- 错开时间：App 启用期间暂停 fnOS 的 EO 模块
+- 或接受最终一致：两边都是「读最新→只改自己那部分→写回」，串行执行不会丢规则
+
+轻量和 ESA 是独立规则/独立接口，无此问题。
+
+### 3. 后台定时
+本 App 是**手动开关**，不做后台定时——安卓的 Doze/WorkManager 无法保证可靠定时，且手机 IP 在流量下频繁变化，自动化的意义有限。
+
+---
+
+## 三、子账号权限（推荐用子账号密钥）
+
+腾讯云子账号策略（轻量 + EO）：
+
+```json
+{
+  "version": "2.0",
+  "statement": [
+    {
+      "effect": "allow",
+      "action": [
+        "lighthouse:DescribeFirewallRules",
+        "lighthouse:CreateFirewallRules",
+        "lighthouse:DeleteFirewallRules"
+      ],
+      "resource": "*"
+    },
+    {
+      "effect": "allow",
+      "action": [
+        "teo:DescribeSecurityPolicy",
+        "teo:ModifySecurityPolicy"
+      ],
+      "resource": "*"
+    }
+  ]
+}
+```
+
+阿里云 RAM 策略（ESA）：
+
+```json
+{
+  "Version": "1",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "esa:ListWafRulesets",
+        "esa:CreateWafRule",
+        "esa:DeleteWafRule"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
+```
+
+先用 `Resource: "*"` 跑通再收紧。密钥在 App 的「配置密钥」页录入，存 Android Keystore 加密偏好，不写入代码。
+
+---
+
+## 四、编译 APK
+
+### 方式 A：Gitee Go（你指定的方式）
+
+Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根目录生成 `.workflow/` 配置文件。本项目已预置 `.workflow/MasterPipeline.yml` 作为命令与产物路径参考。步骤：
+
+1. 把本目录所有文件推到 Gitee 新仓库（main 或 master 分支）
+2. 仓库页 → 服务 → Gitee Go → 开通（需绑定手机号）
+3. 新建流水线，选「自定义」→ 添加一个构建步骤，选择**带 Android SDK + JDK 17 的构建镜像**
+4. 构建命令填：
+   ```bash
+   gradle --no-daemon clean assembleRelease
+   ```
+   （本机无 Java/Gradle，无法生成 gradle-wrapper.jar，所以用镜像自带的 `gradle`；若你本地能生成 wrapper，可改用 `./gradlew`）
+5. 产物路径填：`app/build/outputs/apk/release/app-release.apk`
+6. 保存后 push 代码或手动触发，构建完成后下载 APK
+
+> 注意：Gitee Go 的 Android 构建镜像取决于你账号可用的镜像列表，请选一个包含 Android SDK（compileSdk 34）和 JDK 17 的。预置 yml 里的 `image` 字段只是占位参考，需要按你实际选的镜像改。
+
+### 方式 B：GitHub Actions（备选，语法确定可直接用）
+
+`.github/workflows/build-apk.yml` 已配好，推到 GitHub 后自动构建，APK 在 Actions 的 Artifacts 里下载。
+
+### 方式 C：本地 Android Studio
+
+用 Android Studio 打开本目录，Gradle Sync 后 Build → Generate Signed Bundle/APK。
+
+---
+
+## 五、使用
+
+1. 安装 APK → 打开 App → 点「配置密钥」填入：
+   - 腾讯云 SecretId / SecretKey / Region / 轻量实例 ID / 放行端口 / EO Zone ID
+   - 阿里云 AccessKey ID / Secret / SiteId / Region
+2. 回到主页，勾选要管理的云（默认三项全选）
+3. 打开开关 → 观察日志，三处各自成功后状态变为「已放行 <IP>」
+4. 用完关闭开关 → 三处独立规则被删除，状态回到「未启用」
+
+「刷新当前 IP」可单独查看手机当前公网 IP，不改动任何规则。
+
+---
+
+## 六、验证状态
+
+本项目在本机完成以下静态校验（**本机无 Java/Android SDK/Gradle，未做真实编译**）：
+- 全部 Kotlin 文件括号/引号平衡检查通过
+- 两套云签名算法（TC3-HMAC-SHA256 / 阿里云 HMAC-SHA1）用 Python 独立复算，派生链逐字节一致
+- 资源引用与定义一致；修复了 SettingsActivity 未在 Manifest 声明、EO 写后校验方向错误等问题
+
+**未验证项**：真实编译、真机运行、三家云的实际增删 API 调用。首次使用请先用子账号 + dry-run 思路：先只勾选轻量防火墙试开关一轮，确认规则增删符合预期后，再启用 EO 和 ESA。

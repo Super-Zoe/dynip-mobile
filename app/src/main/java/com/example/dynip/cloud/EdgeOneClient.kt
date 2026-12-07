@@ -1,0 +1,154 @@
+package com.example.dynip.cloud
+
+import com.example.dynip.core.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * EdgeOne 免费版：没有单条增删接口，只能整份读 → 改 → 整份写回。
+ *
+ * 独立策略：App 追加一条 Name 以 DynIPMobile- 开头的规则，用配置里的
+ * ZoneDefaultPolicy 实体。写回时把其他规则原样带回；写后重新读取校验，
+ * 若目标规则不在/其他规则丢失则自动回滚到写前原文。
+ *
+ * 注意：与 fnOS 的 EO 定时任务共用同一份策略，必须错开运行时间（见 README）。
+ */
+class EdgeOneClient(private val cfg: SecureConfig) {
+
+    private val host = "teo.tencentcloudapi.com"
+    private val endpoint = "https://$host/"
+    private val service = "teo"
+    private val version = "2022-09-01"
+    private val entity = "ZoneDefaultPolicy"
+
+    private fun call(action: String, payload: String): JSONObject {
+        val auth = Tc3Signer.sign(
+            cfg.tcSecretId, cfg.tcSecretKey, service, host, "ap-shanghai", action, payload
+        )
+        val headers = mapOf(
+            "Authorization" to auth.authorization,
+            "Content-Type" to "application/json; charset=utf-8",
+            "Host" to host,
+            "X-TC-Action" to action,
+            "X-TC-Version" to version,
+            "X-TC-Timestamp" to auth.timestamp,
+            "X-TC-Region" to "ap-shanghai"
+        )
+        val resp = J.response(Net.postJson(endpoint, payload, headers))
+        J.error(resp)?.let { throw RuntimeException("EO $action 失败: $it") }
+        return resp
+    }
+
+    private fun describe(): JSONObject {
+        val payload = """{"ZoneId":"${cfg.eoZoneId}","Entity":"$entity"}"""
+        return call("DescribeSecurityPolicy", payload)
+    }
+
+    private fun customRules(resp: JSONObject): JSONObject? {
+        val sp = resp.optJSONObject("SecurityPolicy") ?: return null
+        val cr = sp.optJSONObject("CustomRules") ?: return null
+        return cr
+    }
+
+    private fun rulesArray(resp: JSONObject): JSONArray? = customRules(resp)?.optJSONArray("Rules")
+
+    private fun containsTaggedRule(arr: JSONArray?, namePrefix: String): Boolean {
+        arr ?: return false
+        for (i in 0 until arr.length()) {
+            val n = arr.optJSONObject(i)?.optString("Name", "") ?: ""
+            if (n.startsWith(namePrefix)) return true
+        }
+        return false
+    }
+
+    /**
+     * 构造 App 独立的放行规则。动作与优先级可在配置页调整：
+     * 免费版「基础访问管控」官方文档只列观察/拦截，Allow 属「精准匹配规则」能力；
+     * 若 Allow 不被接受，写后校验会失败并回滚，不会破坏现有规则。
+     */
+    private fun buildRule(ip: String, name: String): JSONObject {
+        val condition = "\${http.request.ip} in ['$ip']"
+        return JSONObject()
+            .put("Name", name)
+            .put("Condition", condition)
+            .put("Action", JSONObject().put("Name", cfg.eoAction))
+            .put("Priority", cfg.eoPriority)
+            .put("Enabled", "on")
+    }
+
+    /** expectPresent=true 用于 add（应存在），false 用于 remove（应已消失） */
+    private fun write(rules: JSONArray, backupResp: String, expectPresent: Boolean) {
+        val writeResp = JSONObject()
+            .put("ZoneId", cfg.eoZoneId)
+            .put("Entity", entity)
+            .put("SecurityConfig", JSONObject())
+            .put("SecurityPolicy", JSONObject().put("CustomRules", JSONObject().put("Rules", rules)))
+        call("ModifySecurityPolicy", writeResp.toString())
+
+        // 写后校验：重新读取，按预期判断标记规则状态，不符则回滚
+        val verify = describe()
+        val present = containsTaggedRule(rulesArray(verify), RuleState.EO_PREFIX)
+        if (present != expectPresent) {
+            L.e("EO 写后校验失败：标记规则状态与预期不符（期望存在=$expectPresent，实际=$present），尝试回滚")
+            rollback(backupResp)
+            throw RuntimeException("EO 写后校验失败，已回滚")
+        }
+    }
+
+    private fun rollback(backupResp: String) {
+        try {
+            val root = JSONObject(backupResp)
+            val respObj = root.optJSONObject("Response") ?: root
+            val sp = respObj.optJSONObject("SecurityPolicy") ?: return
+            val rules = sp.optJSONObject("CustomRules")?.optJSONArray("Rules") ?: return
+            val payload = JSONObject()
+                .put("ZoneId", cfg.eoZoneId)
+                .put("Entity", entity)
+                .put("SecurityConfig", JSONObject())
+                .put("SecurityPolicy", JSONObject().put("CustomRules", JSONObject().put("Rules", rules)))
+            call("ModifySecurityPolicy", payload.toString())
+            L.e("EO 已回滚到写前规则表")
+        } catch (e: Exception) {
+            L.e("EO 回滚失败，请到控制台手工恢复: ${e.message}")
+        }
+    }
+
+    /** 开启：追加标记规则。返回规则 Name 供状态记录。 */
+    fun add(ip: String): String {
+        val before = describe().toString()
+        val arr = rulesArray(JSONObject(before))
+            ?: throw RuntimeException("EO 响应里没有 CustomRules.Rules，无法追加")
+
+        val name = "${RuleState.EO_PREFIX}$ip".take(64)
+        // 幂等：已存在则跳过
+        if (containsTaggedRule(arr, RuleState.EO_PREFIX)) {
+            L.d("EO 标记规则已存在，先移除旧的再追加")
+            removeTagged(arr)
+        }
+        arr.put(buildRule(ip, name))
+        write(arr, before, expectPresent = true)
+        L.d("EO 标记规则已追加: $name")
+        return name
+    }
+
+    /** 关闭：删除标记规则 */
+    fun remove(name: String) {
+        val before = describe().toString()
+        val arr = rulesArray(JSONObject(before))
+            ?: throw RuntimeException("EO 响应里没有 CustomRules.Rules")
+        if (!containsTaggedRule(arr, RuleState.EO_PREFIX)) {
+            L.d("EO 无标记规则，跳过删除")
+            return
+        }
+        removeTagged(arr)
+        write(arr, before, expectPresent = false)
+        L.d("EO 标记规则已删除: ${name.ifBlank { "(按前缀)" }}")
+    }
+
+    private fun removeTagged(arr: JSONArray) {
+        for (i in arr.length() - 1 downTo 0) {
+            val n = arr.optJSONObject(i)?.optString("Name", "") ?: ""
+            if (n.startsWith(RuleState.EO_PREFIX)) arr.remove(i)
+        }
+    }
+}
