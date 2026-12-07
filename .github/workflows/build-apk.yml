@@ -13,6 +13,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # 允许创建/更新 Release
     steps:
       # actions/checkout@v4 会把 64 位 SHA-256 commit 截断成 40 位，导致
       # "couldn't find remote ref"。GitHub runner 自带 git 原生支持 SHA-256，
@@ -47,9 +49,33 @@ jobs:
       - name: Build release APK
         run: gradle --no-daemon assembleRelease
 
-      - name: Upload APK
+      - name: Upload APK (artifact, 90 days)
         uses: actions/upload-artifact@v4
         with:
           name: dynip-mobile-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      # 每次 push 覆盖同一个 latest Release，下载链接永久固定：
+      # https://github.com/<owner>/<repo>/releases/latest/download/app-release.apk
+      # 用 gh CLI 而非第三方 action，避免兼容问题；tag 用固定名 latest 指向当前 commit。
+      - name: Publish to latest Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "Publishing $APK to release 'latest' (commit $GITHUB_SHA)"
+
+          # 若已存在 latest release，先删 release 再删 tag（用 API，不依赖 gh 版本/gc 本地 tag）
+          if gh release view latest >/dev/null 2>&1; then
+            gh release delete latest --yes
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" 2>/dev/null || true
+          fi
+
+          # 不传 --target（避免把 64 位 SHA-256 传给 API）；默认指向当前分支 HEAD
+          gh release create latest "$APK" \
+            --title "Latest (auto build)" \
+            --notes "Auto-built from commit \`${GITHUB_SHA:0:12}\` on $(date -u +%Y-%m-%dT%H:%M:%SZ). 每次 push 主分支自动更新。"
+
+          echo "Release URL: https://github.com/$GITHUB_REPOSITORY/releases/latest"
