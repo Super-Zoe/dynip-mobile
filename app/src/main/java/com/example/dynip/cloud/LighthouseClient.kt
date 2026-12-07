@@ -37,7 +37,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
     /** 拉取当前 IP 的 /32 规则是否已存在（按描述前缀 + CIDR 判断） */
     private fun findOurRule(ip: String, desc: String): Rule? {
         var offset = 0
-        val total: Int
+        var total: Int
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
