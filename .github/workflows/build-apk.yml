@@ -14,7 +14,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout@v4 会把 64 位 SHA-256 commit 截断成 40 位，导致
+      # "couldn't find remote ref"。GitHub runner 自带 git 原生支持 SHA-256，
+      # 因此直接用 git clone 绕开该 action。
+      - name: Checkout (SHA-256 compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
+          echo "HEAD: $(git rev-parse HEAD)"
+          echo "object-format: $(git rev-parse --show-object-format)"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
