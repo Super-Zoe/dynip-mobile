@@ -27,7 +27,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             val ip = IpFetcher.fetch()
             L.d("当前公网 IP: $ip（注意：流量下多为 CGNAT 共享出口）")
 
-            var cidr = ""; var lhDesc = ""; var eoName = ""; var esaListId = ""; var esaAddedIp = ""
+            var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
             val errors = mutableListOf<String>()
 
             if (useLh) {
@@ -43,15 +43,15 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             if (useEsa) {
                 try {
                     val snap = EsaClient(cfg).add(ip)
-                    esaListId = snap.listId; esaAddedIp = snap.addedIp
+                    esaId = snap.ruleId; esaOriginalConfig = snap.originalConfig
                 } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
             }
 
             state.save(RuleState.State(
                 enabled = true, ip = ip,
                 lhCidr = cidr, lhDesc = lhDesc,
-                eoRuleName = eoName, esaListId = esaListId,
-                esaAddedIp = esaAddedIp
+                eoRuleName = eoName, esaRuleId = esaId,
+                esaOriginalConfig = esaOriginalConfig
             ))
 
             if (errors.isEmpty()) Result(true, "已放行 $ip（轻量/EO/ESA 全部成功）")
@@ -79,10 +79,10 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 try { EdgeOneClient(cfg).remove(s.eoRuleName) }
                 catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO删除失败: ${e.message}") }
             }
-            if (s.esaListId.isNotBlank()) {
+            if (s.esaRuleId.isNotBlank()) {
                 try {
-                    EsaClient(cfg).remove(Snapshot(s.esaListId, s.esaAddedIp))
-                } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA移除失败: ${e.message}") }
+                    EsaClient(cfg).remove(Snapshot(s.esaRuleId, s.esaOriginalConfig))
+                } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA还原失败: ${e.message}") }
             }
 
             state.clear()

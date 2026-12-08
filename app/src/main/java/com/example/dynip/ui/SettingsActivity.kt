@@ -44,15 +44,14 @@ class SettingsActivity : AppCompatActivity() {
         val etAliSk = field("阿里云 AccessKey Secret", cfg.aliSk, true)
         val etAliSite = field("阿里云 ESA SiteId", cfg.aliSiteId)
         val etAliRegion = field("阿里云 Region（默认 cn-hangzhou）", cfg.aliRegion)
-        val etEsaList = field("ESA 分组 ID（控制台的 IP/网段分组，如 408505654）", cfg.esaListId)
+        val etEsaRule = field("ESA 规则 ID（控制台手动建的 IP 访问规则）", cfg.esaRuleId)
 
         root.addView(TextView(this).apply {
             text = "提示：密钥仅存本机加密存储，不会上传，输入框内明文显示便于核对。\n" +
                 "EO 规则固定为排他拦截：只放行当前公网 IP，其余来源的访问会被拦截。\n" +
-                "ESA 分组方案：在 ESA 控制台建一个 IP 分组（Kind=ip）并让放行规则引用它，把分组 ID 填到上方；" +
-                "App 开启时只往该分组追加当前公网 IP，关闭时只移除这次加入的 IP，原有 IP 永不改动。" +
-                "分组接口按全局资源鉴权，SiteId 可不填。\n" +
-                "阿里云 ESA 接口建议使用有 ListLists/GetList/UpdateList 权限的 AK/SK。"
+                "ESA 免费版不支持 API 新建规则：请先在 ESA 控制台手动建一条 IP 访问规则（动作放行、IP 任意占位），" +
+                "把该规则 ID 填到上方；App 开启时只把这条规则的 IP 改成当前公网 IP，关闭时还原，绝不新建或删除规则。\n" +
+                "阿里云 ESA WAF 接口不接受 RAM 子账号，AK/SK 请使用主账号。"
             textSize = 12f; setPadding(0, 16, 0, 8)
         })
 
@@ -72,7 +71,7 @@ class SettingsActivity : AppCompatActivity() {
             cfg.aliSk = etAliSk.text.toString().trim()
             cfg.aliSiteId = etAliSite.text.toString().trim()
             cfg.aliRegion = etAliRegion.text.toString().trim().ifBlank { "cn-hangzhou" }
-            cfg.esaListId = etEsaList.text.toString().trim()
+            cfg.esaRuleId = etEsaRule.text.toString().trim()
             Toast.makeText(this, "已加密保存", Toast.LENGTH_SHORT).show()
             finish()
         }
