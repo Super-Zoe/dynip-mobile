@@ -121,12 +121,12 @@ class MainActivity : AppCompatActivity() {
             text = "腾讯云轻量防火墙"; isChecked = true; textSize = 17f; setPadding(8, 8, 0, 8)
         }
         // EO 免费版基础访问管控不支持「放行」动作，独立放行规则能否生效需真机验证；
-        // 默认不勾选，先验证确定可行的轻量 + ESA，再手动勾 EO 测试。
+        // EO 默认不勾选；ESA 默认勾选，先验证轻量 + ESA，再手动勾 EO 测试。
         cbEo = CheckBox(this).apply {
             text = "腾讯云EdgeOne"; isChecked = false; textSize = 17f; setPadding(8, 8, 0, 8)
         }
         cbEsa = CheckBox(this).apply {
-            text = "阿里云 ESA（暂停用）"; isChecked = false; textSize = 17f; setPadding(8, 8, 0, 8)
+            text = "阿里云 ESA"; isChecked = true; textSize = 17f; setPadding(8, 8, 0, 8)
         }
         listOf(cbLh, cbEo, cbEsa).forEach { cloudCard.addView(it, wrapLp()) }
         root.addView(cloudCard, cardLp())

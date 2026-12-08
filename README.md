@@ -51,15 +51,17 @@ EO 是整份覆盖写。若 fnOS 的 crontab 和 App **同时**写 EO 策略，�
 - 错开时间：App 启用期间暂停 fnOS 的 EO 模块
 - 或接受最终一致：两边都是「读最新→只改自己那部分→写回」，串行执行不会丢规则
 
-轻量是独立规则/独立接口，无此问题。ESA 已暂停使用（见下）。
+轻量是独立规则/独立接口，无此问题。ESA 在 App 端默认启用（见下）。
 
-### 4. ESA 暂停使用（2026-12-08）
+### 4. ESA 使用说明（App 端）
 
-阿里云 ESA 免费版的 `CreateWafRule` / `DeleteWafRule` **不支持 RAM 子账号调用**，子账号密钥会返回 `403 Forbidden: this API does not support RAM`；用主账号密钥虽然可用，但把主账号 AK/SK 放进手机风险过高，因此决定 **App 与 fnOS 两侧都暂时停用 ESA**：
+App 端 ESA 与 fnOS 端 ESA 完全独立：App 开启时会新建自己的 ESA 放行规则并保存规则 Id，关闭时按该 Id 删除，不会读取、修改或复用 fnOS 的规则。
 
-- **App**：默认不勾选 ESA（界面标注「暂停用」），勾选也不会成功。
-- **fnOS**：脚本 `run-all-on-fnos.sh` 已内置「`ALI_AK` 为空则跳过 ESA 模块」的逻辑。停用只需在同目录 `config.env` 里把 `ALI_AK=` 与 `ALI_SK=` 清空（或注释掉）即可，无需改脚本。现有 ESA 规则不会被删除，只是不再随公网 IP 更新。
-- 若将来阿里云支持 RAM，恢复方式：填回 AK/SK，并把 App 的 ESA 勾选上。
+阿里云 ESA 免费版的 `CreateWafRule` / `DeleteWafRule` **不支持 RAM 子账号调用**，子账号密钥会返回 `403 Forbidden: this API does not support RAM`。因此 App 端默认勾选 ESA，但需要配置有权限的阿里云凭证：
+
+- **App**：界面显示「阿里云 ESA」，默认勾选；开启总开关时会尝试新建一条 `ip_access_rule` 放行规则。
+- **凭证**：建议使用权限满足 ESA 规则增删要求的阿里云 AK/SK；若仍使用 RAM 子账号并报 `403 this API does not support RAM`，请取消 ESA 勾选或改用有权限的凭证。
+- **fnOS**：与 App 独立，fnOS 是否启用 ESA 仅由其 `config.env` 中的 `ALI_AK` / `ALI_SK` 决定，不影响 App 端行为。
 
 > 若你坚持在 App 用主账号密钥（不推荐），需自行承担手机丢失导致云账号失守的风险，并定期轮换密钥。
 
@@ -154,7 +156,7 @@ Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根�
 1. 安装 APK → 打开 App → 点「配置密钥」填入：
    - 腾讯云 SecretId / SecretKey / Region / 轻量实例 ID / 放行端口 / EO Zone ID
    - 阿里云 AccessKey ID / Secret / SiteId / Region
-2. 回到主页，顶部会显示当前公网 IP；勾选要管理的云（轻量默认勾选，EO 与 ESA 默认不勾选）
+2. 回到主页，顶部会显示当前公网 IP；勾选要管理的云（轻量与 ESA 默认勾选，EO 默认不勾选）
 3. 点击醒目的「临时放行总开关」→ 观察日志，三处各自成功后状态变为「已放行 <IP>」
 4. 用完再点开关关闭 → 三处独立规则被删除，状态回到「未启用」
 
