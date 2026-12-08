@@ -4,11 +4,27 @@ import com.example.dynip.core.*
 import org.json.JSONObject
 
 /**
- * 阿里云 ESA 免费版：IP 访问规则有单条增删接口，真正独立。
- * 开启：CreateWafRule(Phase=ip_access_rule, bypass, Value=当前IP)
- * 关闭：DeleteWafRule(SiteId, 记录的规则 Id)
+ * 阿里云 ESA 免费版：复用控制台手动建的 IP 访问规则（Phase=ip_access_rule）。
+ *
+ * 为什么不用 CreateWafRule 新建：免费版该资源类型被套餐封死，
+ * CreateWafRule 会返回 %s.NotSupport（先 IpSrc，去掉 Expression 后
+ * 变成 Phase.IpAccessRule.Type.IpAccessRule），官方诊断=套餐不支持。
+ * fnOS 端在同一免费版上已跑通的路径是：ListWafRules 按 Id 定位 →
+ * 只改 Config 里的 IP → UpdateWafRule 单条更新。这里照搬该路径。
+ *
+ * 开启：记录原 Config → 把 Config 内全部 IP/CIDR 换成当前公网 IP → 写回
+ * 关闭：用开启前记录的原始 Config 原样还原（不删规则，规则是长期存在的专属规则）
  */
 class EsaClient(private val cfg: SecureConfig) {
+
+    /** 开启时落地的快照：目标规则 Id + 开启前的原始 Config（关闭时精确还原） */
+    data class Snapshot(val ruleId: String, val originalConfig: String)
+
+    companion object {
+        private const val PHASE = "ip_access_rule"
+        // IPv4 或 IPv4/CIDR，掩码纳入同一 token（先替长 token，避免残尾）
+        private val IP_TOKEN = Regex("""\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?""")
+    }
 
     private fun call(action: String, params: Map<String, String>): JSONObject {
         val body = AliyunSigner.buildBody(
@@ -17,60 +33,121 @@ class EsaClient(private val cfg: SecureConfig) {
         val text = Net.postForm(AliyunSigner.ENDPOINT, body)
         val resp = J.obj(text)
         // 阿里云错误响应形如 {"Code":"xxx","Message":"...","RequestId":"..."}
-        // 成功响应不含 Code（DeleteWafRule 仅 RequestId；CreateWafRule 含 Id）
         val code = resp.optString("Code", "")
         if (code.isNotBlank()) {
-            throw RuntimeException("ESA $action 失败: $code ${resp.optString("Message", "")}")
+            throw RuntimeException("ESA $action 失败: $code ${resp.optString("Message", "")} (RequestId=${resp.optString("RequestId", "")})")
         }
         return resp
     }
 
-    /** 查 ip_access_rule 阶段第一个规则集 ID（CreateWafRule 需要） */
-    private fun getRulesetId(): String {
-        val resp = call("ListWafRulesets", mapOf("SiteId" to cfg.aliSiteId, "Phase" to "ip_access_rule"))
-        val sets = J.arr(resp, "Rulesets")
-        if (sets.length() == 0) {
-            // 极少数情况下 Rulesets 字段名不同，尝试 WafRulesets
-            val alt = J.arr(resp, "WafRulesets")
-            if (alt.length() > 0) return alt.getJSONObject(0).optString("Id", "")
-            throw RuntimeException("ESA 未找到 ip_access_rule 规则集，请先在控制台建一条 IP 访问规则")
-        }
-        return sets.getJSONObject(0).optString("Id", "")
-    }
-
-    /** 开启：新建放行规则，返回新规则 Id */
-    fun add(ip: String): String {
-        val rulesetId = getRulesetId()
-        // 免费版 ESA 不支持 ip.src 资源类型（CreateWafRule 传 Expression 会报
-        // IpSrc.NotSupported: The specified resource type ipSrc is not supported，
-        // 官方诊断明确为「套餐不支持该资源类型」）。故不传 Expression，
-        // 只用 Value（IP 访问控制值）承载 IP，保留 Action/Name/Status。
-        val config = JSONObject()
-            .put("Name", "${RuleState.EO_PREFIX}$ip".take(64))
-            .put("Value", ip)
-            .put("Action", "bypass")
-            .put("Status", "on")
-
-        val params = mapOf(
-            "SiteId" to cfg.aliSiteId,
-            "Phase" to "ip_access_rule",
-            "RulesetId" to rulesetId,
-            "Config" to config.toString()
+    /** 从 ListWafRules 结果里按顶层 Id 精确找到目标规则对象 */
+    private fun findRuleById(ruleId: String): JSONObject {
+        val resp = call(
+            "ListWafRules",
+            mapOf(
+                "SiteId" to cfg.aliSiteId,
+                "Phase" to PHASE,
+                "PageNumber" to "1",
+                "PageSize" to "100"
+            )
         )
-        val resp = call("CreateWafRule", params)
-        val id = resp.optString("Id", "")
-        if (id.isBlank()) throw RuntimeException("ESA CreateWafRule 未返回 Id: ${resp.toString().take(300)}")
-        L.d("ESA 放行规则已新建: Id=$id IP=$ip")
-        return id
+        val rules = J.arr(resp, "Rules")
+        for (i in 0 until rules.length()) {
+            val obj = rules.optJSONObject(i) ?: continue
+            if (obj.optString("Id", "").trim() == ruleId.trim()) return obj
+        }
+        val seen = (0 until rules.length()).mapNotNull { rules.optJSONObject(it)?.optString("Id", "") }
+        throw RuntimeException("ESA 未找到 Id=$ruleId 的 IP 访问规则（返回 Id: ${seen.take(20)}），请核对规则 ID / SiteId / 规则阶段")
     }
 
-    /** 关闭：按 Id 删除 */
-    fun remove(ruleId: String) {
-        if (ruleId.isBlank()) {
-            L.d("ESA 无记录规则 Id，跳过删除")
+    /**
+     * 开启：把目标规则的放行 IP 改成当前公网 IP，返回原始 Config 供关闭还原。
+     */
+    fun add(ip: String): Snapshot {
+        val ruleId = cfg.esaRuleId.trim()
+        if (ruleId.isBlank()) throw RuntimeException("ESA 规则 ID 未配置")
+
+        val rule = findRuleById(ruleId)
+        val config = rule.optJSONObject("Config")
+            ?: throw RuntimeException("ESA 规则 Id=$ruleId 缺少 Config 对象，无法安全更新")
+        val original = config.toString()
+
+        // 提取 Config 内全部 IP/CIDR token
+        val oldIps = IP_TOKEN.findAll(original).map { it.value }.distinct().toList()
+        if (oldIps.isEmpty()) {
+            throw RuntimeException("ESA 规则 Id=$ruleId 的 Config 内没有 IP/CIDR，无法替换（请确认该规则是 IP 访问规则且已填占位 IP）")
+        }
+
+        val updated = replaceIps(original, oldIps, ip)
+
+        // 骨架校验：抹掉所有 IP token 与逗号后应完全一致，证明只动了 IP
+        val allIps = (oldIps + ip).distinct()
+        if (stripIps(original, allIps) != stripIps(updated, allIps)) {
+            throw RuntimeException("ESA Config 骨架校验失败，已中止写入（防止误改其他字段）")
+        }
+
+        call(
+            "UpdateWafRule",
+            mapOf(
+                "SiteId" to cfg.aliSiteId,
+                "Id" to ruleId,
+                "Config" to JSONObject(updated).toString()
+            )
+        )
+        L.d("ESA 目标规则已放行: Id=$ruleId，原 IP=[${oldIps.joinToString(" ")}] → $ip（其余字段未动）")
+        return Snapshot(ruleId, original)
+    }
+
+    /**
+     * 关闭：用开启前的原始 Config 原样还原，规则本身保留（App 专属长期规则）。
+     */
+    fun remove(snapshot: Snapshot) {
+        if (snapshot.ruleId.isBlank()) {
+            L.d("ESA 无目标规则 Id，跳过还原")
             return
         }
-        call("DeleteWafRule", mapOf("SiteId" to cfg.aliSiteId, "Id" to ruleId))
-        L.d("ESA 放行规则已删除: Id=$ruleId")
+        if (snapshot.originalConfig.isBlank()) {
+            L.d("ESA 无原始 Config 备份，跳过还原（请到控制台核对规则 IP）")
+            return
+        }
+        call(
+            "UpdateWafRule",
+            mapOf(
+                "SiteId" to cfg.aliSiteId,
+                "Id" to snapshot.ruleId,
+                "Config" to snapshot.originalConfig
+            )
+        )
+        L.d("ESA 目标规则已还原原始 Config: Id=${snapshot.ruleId}")
+    }
+
+    /** 兼容旧调用：只有 ruleId 没有备份时，不做破坏性操作 */
+    fun remove(ruleId: String) {
+        L.d("ESA 检测到旧状态（无 Config 备份），跳过还原: Id=$ruleId")
+    }
+
+    /** 按 token 长度降序替换（先替长 CIDR，再替短 IP），并折叠重复项 */
+    private fun replaceIps(text: String, oldIps: List<String>, newIp: String): String {
+        var out = text
+        for (old in oldIps.sortedByDescending { it.length }) {
+            if (old == newIp) continue
+            out = out.replace(old, newIp)
+        }
+        // 折叠连续重复：JSON 数组 ["ip","ip"] → ["ip"]；字符串值 "ip,ip" → "ip"
+        val quoted = "\"$newIp\""
+        repeat(5) {
+            val before = out
+            out = out.replace("$quoted,$quoted", quoted)
+                     .replace("$newIp,$newIp", newIp)
+            if (out == before) return@repeat
+        }
+        return out
+    }
+
+    /** 抹掉所有 IP token 与逗号，用于骨架对比 */
+    private fun stripIps(text: String, ips: List<String>): String {
+        var out = text
+        for (ip in ips.sortedByDescending { it.length }) out = out.replace(ip, "")
+        return out.replace(",", "")
     }
 }

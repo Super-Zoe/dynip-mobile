@@ -3,6 +3,7 @@ package com.example.dynip.core
 import com.example.dynip.cloud.EdgeOneClient
 import com.example.dynip.cloud.EsaClient
 import com.example.dynip.cloud.LighthouseClient
+import com.example.dynip.cloud.EsaClient.Snapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -26,7 +27,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             val ip = IpFetcher.fetch()
             L.d("当前公网 IP: $ip（注意：流量下多为 CGNAT 共享出口）")
 
-            var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""
+            var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
             val errors = mutableListOf<String>()
 
             if (useLh) {
@@ -40,14 +41,17 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
             }
             if (useEsa) {
-                try { esaId = EsaClient(cfg).add(ip) }
-                catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
+                try {
+                    val snap = EsaClient(cfg).add(ip)
+                    esaId = snap.ruleId; esaOriginalConfig = snap.originalConfig
+                } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
             }
 
             state.save(RuleState.State(
                 enabled = true, ip = ip,
                 lhCidr = cidr, lhDesc = lhDesc,
-                eoRuleName = eoName, esaRuleId = esaId
+                eoRuleName = eoName, esaRuleId = esaId,
+                esaOriginalConfig = esaOriginalConfig
             ))
 
             if (errors.isEmpty()) Result(true, "已放行 $ip（轻量/EO/ESA 全部成功）")
@@ -76,8 +80,9 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO删除失败: ${e.message}") }
             }
             if (s.esaRuleId.isNotBlank()) {
-                try { EsaClient(cfg).remove(s.esaRuleId) }
-                catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA删除失败: ${e.message}") }
+                try {
+                    EsaClient(cfg).remove(Snapshot(s.esaRuleId, s.esaOriginalConfig))
+                } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA还原失败: ${e.message}") }
             }
 
             state.clear()

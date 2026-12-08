@@ -19,7 +19,8 @@ class RuleState(context: Context) {
         val lhCidr: String = "",          // 轻量新增规则的 CidrBlock
         val lhDesc: String = "",          // 轻量新增规则的描述（含独立前缀）
         val eoRuleName: String = "",      // EO 追加规则的 Name（独立标记）
-        val esaRuleId: String = ""        // ESA 新建规则的 Id
+        val esaRuleId: String = "",       // ESA 目标规则 Id（控制台手动建，App 只改 IP）
+        val esaOriginalConfig: String = "" // ESA 开启前该规则的原始 Config（JSON），关闭时精确还原
     )
 
     /** 写盘前应用层字段级加密；空值保持空串，避免无意义密文 */
@@ -42,7 +43,8 @@ class RuleState(context: Context) {
                 lhCidr = dec(j.optString("lhCidr", "")),
                 lhDesc = dec(j.optString("lhDesc", "")),
                 eoRuleName = dec(j.optString("eoRuleName", "")),
-                esaRuleId = dec(j.optString("esaRuleId", ""))
+                esaRuleId = dec(j.optString("esaRuleId", "")),
+                esaOriginalConfig = dec(j.optString("esaOriginalConfig", ""))
             )
         } catch (_: Exception) {
             State()
@@ -57,6 +59,7 @@ class RuleState(context: Context) {
             put("lhDesc", enc(s.lhDesc))
             put("eoRuleName", enc(s.eoRuleName))
             put("esaRuleId", enc(s.esaRuleId))
+            put("esaOriginalConfig", enc(s.esaOriginalConfig))
         }
         prefs.edit().putString("state", j.toString()).apply()
     }

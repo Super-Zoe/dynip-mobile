@@ -68,12 +68,20 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_ALI_REGION, "cn-hangzhou") ?: "cn-hangzhou"
         set(v) = prefs.edit().putString(K_ALI_REGION, v).apply()
 
+    /**
+     * ESA 专属规则 ID：控制台手动建的 IP 访问规则（Phase=ip_access_rule）。
+     * 免费版不支持 API 新建该资源类型，只能 UpdateWafRule 改已有规则的 IP。
+     */
+    var esaRuleId: String
+        get() = prefs.getString(K_ESA_RULE, "") ?: ""
+        set(v) = prefs.edit().putString(K_ESA_RULE, v).apply()
+
     /** 是否已完成必要配置 */
     fun isReady(lh: Boolean, eo: Boolean, esa: Boolean): String? {
         if (tcSecretId.isBlank() || tcSecretKey.isBlank()) return "腾讯云 SecretId/SecretKey 未配置"
         if (lh && lhInstanceId.isBlank()) return "轻量实例 ID 未配置"
         if (eo && eoZoneId.isBlank()) return "EO Zone ID 未配置"
-        if (esa && (aliAk.isBlank() || aliSk.isBlank() || aliSiteId.isBlank())) return "阿里云 AK/SK/SiteId 未配置"
+        if (esa && (aliAk.isBlank() || aliSk.isBlank() || aliSiteId.isBlank() || esaRuleId.isBlank())) return "阿里云 AK/SK/SiteId/ESA规则ID 未配置"
         return null
     }
 
@@ -90,5 +98,6 @@ class SecureConfig(context: Context) {
         private const val K_ALI_SK = "ali_sk"
         private const val K_ALI_SITE = "ali_site_id"
         private const val K_ALI_REGION = "ali_region"
+        private const val K_ESA_RULE = "esa_rule_id"
     }
 }
