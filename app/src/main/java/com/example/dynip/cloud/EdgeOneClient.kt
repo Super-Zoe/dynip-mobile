@@ -62,17 +62,20 @@ class EdgeOneClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 构造 App 独立的放行规则。动作与优先级可在配置页调整：
-     * 免费版「基础访问管控」官方文档只列观察/拦截，Allow 属「精准匹配规则」能力；
-     * 若 Allow 不被接受，写后校验会失败并回滚，不会破坏现有规则。
+     * 构造 App 独立的「排他拦截」规则，与 fnOS 已跑通的规则同构：
+     * 客户端 IP 不在白名单 → 拦截，等价于只放行当前公网 IP。
+     *
+     * 免费版「基础访问管控」只支持 Monitor（观察）/ Block（拦截），
+     * Allow 属「精准匹配规则」能力，传 Allow 会直接报 InvalidParameter。
+     * 这里固定 Block + not in，不再读取可配置项，避免旧配置残留导致失败；
+     * Priority 是精准匹配规则的概念，基础访问管控不传该字段。
      */
     private fun buildRule(ip: String, name: String): JSONObject {
-        val condition = "\${http.request.ip} in ['$ip']"
+        val condition = "\${http.request.ip} not in ['$ip']"
         return JSONObject()
             .put("Name", name)
             .put("Condition", condition)
-            .put("Action", JSONObject().put("Name", cfg.eoAction))
-            .put("Priority", cfg.eoPriority)
+            .put("Action", JSONObject().put("Name", "Block"))
             .put("Enabled", "on")
     }
 

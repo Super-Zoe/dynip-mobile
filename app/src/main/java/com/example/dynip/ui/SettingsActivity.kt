@@ -36,15 +36,13 @@ class SettingsActivity : AppCompatActivity() {
         val etLhInst = field("轻量实例 ID（lhins-xxx）", cfg.lhInstanceId)
         val etLhPorts = field("轻量放行端口（如 22 或 8000,8001）", cfg.lhPorts)
         val etEoZone = field("EO Zone ID（zone-xxx）", cfg.eoZoneId)
-        val etEoAction = field("EO 追加规则动作（Allow / Monitor，默认 Allow）", cfg.eoAction)
-        val etEoPriority = field("EO 追加规则优先级（数字越小越高，默认 0）", cfg.eoPriority.toString())
         val etAliAk = field("阿里云 AccessKey ID", cfg.aliAk)
         val etAliSk = field("阿里云 AccessKey Secret", cfg.aliSk, true)
         val etAliSite = field("阿里云 ESA SiteId", cfg.aliSiteId)
         val etAliRegion = field("阿里云 Region（默认 cn-hangzhou）", cfg.aliRegion)
 
         root.addView(TextView(this).apply {
-            text = "提示：密钥仅存本机加密存储，不会上传。建议用仅含必要权限的子账号密钥。"
+            text = "提示：密钥仅存本机加密存储，不会上传。建议用仅含必要权限的子账号密钥。\nEO 规则固定为排他拦截：只放行当前公网 IP，其余来源的访问会被拦截。"
             textSize = 12f; setPadding(0, 16, 0, 8)
         })
 
@@ -60,8 +58,6 @@ class SettingsActivity : AppCompatActivity() {
             cfg.lhInstanceId = etLhInst.text.toString().trim()
             cfg.lhPorts = etLhPorts.text.toString().trim().ifBlank { "22" }
             cfg.eoZoneId = etEoZone.text.toString().trim()
-            cfg.eoAction = etEoAction.text.toString().trim().ifBlank { "Allow" }
-            cfg.eoPriority = etEoPriority.text.toString().trim().toIntOrNull() ?: 0
             cfg.aliAk = etAliAk.text.toString().trim()
             cfg.aliSk = etAliSk.text.toString().trim()
             cfg.aliSiteId = etAliSite.text.toString().trim()

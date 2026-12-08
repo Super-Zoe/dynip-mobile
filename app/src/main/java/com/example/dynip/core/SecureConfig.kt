@@ -48,14 +48,8 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_EO_ZONE, "") ?: ""
         set(v) = prefs.edit().putString(K_EO_ZONE, v).apply()
 
-    // EO 追加规则的动作与优先级（免费版基础访问管控默认不支持放行，可改成能用的组合）
-    var eoAction: String
-        get() = prefs.getString(K_EO_ACTION, "Allow") ?: "Allow"
-        set(v) = prefs.edit().putString(K_EO_ACTION, v).apply()
-
-    var eoPriority: Int
-        get() = prefs.getInt(K_EO_PRIORITY, 0)
-        set(v) = prefs.edit().putInt(K_EO_PRIORITY, v).apply()
+    // EO 追加规则固定为「排他拦截」（not in + Block）写死在 EdgeOneClient，
+    // 无需可配置项；旧版本残留的 eo_action / eo_priority 偏好不再读取。
 
     // 阿里云
     var aliAk: String
@@ -92,8 +86,6 @@ class SecureConfig(context: Context) {
         private const val K_LH_INSTANCE = "lh_instance_id"
         private const val K_LH_PORTS = "lh_ports"
         private const val K_EO_ZONE = "eo_zone_id"
-        private const val K_EO_ACTION = "eo_action"
-        private const val K_EO_PRIORITY = "eo_priority"
         private const val K_ALI_AK = "ali_ak"
         private const val K_ALI_SK = "ali_sk"
         private const val K_ALI_SITE = "ali_site_id"
