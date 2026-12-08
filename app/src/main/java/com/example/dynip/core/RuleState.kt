@@ -5,7 +5,10 @@ import org.json.JSONObject
 
 /**
  * 记录「开启」时到底加了什么，供「关闭」时精确删除。
- * 只存规则元数据，不存密钥；普通 SharedPreferences 即可。
+ *
+ * 不存任何密钥；但公网 IP / CIDR / 规则标记属于敏感字段，
+ * 在应用层逐字段加密（FieldCipher, AES-256-GCM）后才写入 SharedPreferences。
+ * 历史明文状态读取时按原文使用，下次 save 自动转为密文。
  */
 class RuleState(context: Context) {
     private val prefs = context.getSharedPreferences("dynip_rules", Context.MODE_PRIVATE)
@@ -19,17 +22,27 @@ class RuleState(context: Context) {
         val esaRuleId: String = ""        // ESA 新建规则的 Id
     )
 
+    /** 写盘前应用层字段级加密；空值保持空串，避免无意义密文 */
+    private fun enc(v: String): String = if (v.isEmpty()) "" else FieldCipher.encrypt(v)
+
+    /** 读盘后解密：历史明文原样返回；密文损坏返回空，避免异常扩散 */
+    private fun dec(v: String): String = when {
+        v.isEmpty() -> ""
+        !FieldCipher.isEncrypted(v) -> v
+        else -> FieldCipher.decrypt(v) ?: ""
+    }
+
     fun load(): State = synchronized(this) {
         val raw = prefs.getString("state", null) ?: return State()
         try {
             val j = JSONObject(raw)
             State(
                 enabled = j.optBoolean("enabled", false),
-                ip = j.optString("ip", ""),
-                lhCidr = j.optString("lhCidr", ""),
-                lhDesc = j.optString("lhDesc", ""),
-                eoRuleName = j.optString("eoRuleName", ""),
-                esaRuleId = j.optString("esaRuleId", "")
+                ip = dec(j.optString("ip", "")),
+                lhCidr = dec(j.optString("lhCidr", "")),
+                lhDesc = dec(j.optString("lhDesc", "")),
+                eoRuleName = dec(j.optString("eoRuleName", "")),
+                esaRuleId = dec(j.optString("esaRuleId", ""))
             )
         } catch (_: Exception) {
             State()
@@ -39,11 +52,11 @@ class RuleState(context: Context) {
     fun save(s: State) = synchronized(this) {
         val j = JSONObject().apply {
             put("enabled", s.enabled)
-            put("ip", s.ip)
-            put("lhCidr", s.lhCidr)
-            put("lhDesc", s.lhDesc)
-            put("eoRuleName", s.eoRuleName)
-            put("esaRuleId", s.esaRuleId)
+            put("ip", enc(s.ip))
+            put("lhCidr", enc(s.lhCidr))
+            put("lhDesc", enc(s.lhDesc))
+            put("eoRuleName", enc(s.eoRuleName))
+            put("esaRuleId", enc(s.esaRuleId))
         }
         prefs.edit().putString("state", j.toString()).apply()
     }

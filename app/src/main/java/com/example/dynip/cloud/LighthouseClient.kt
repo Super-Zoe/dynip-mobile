@@ -34,10 +34,16 @@ class LighthouseClient(private val cfg: SecureConfig) {
         return resp
     }
 
-    /** 拉取当前 IP 的 /32 规则是否已存在（按描述前缀 + CIDR 判断） */
-    private fun findOurRule(ip: String, desc: String): Rule? {
+    /**
+     * 拉取当前 IP 的 /32 规则是否已存在。
+     * 按「描述前缀 + CIDR」判断，不要求描述精确相等——端口配置变化或云端
+     * 对描述做规范化时，精确匹配会漏判并导致重复新增（FirewallRulesExist）。
+     * 返回云端真实 Rule，供上层回填描述，保证关闭时能精确删除。
+     */
+    private fun findOurRule(ip: String): Rule? {
         var offset = 0
         var total: Int
+        val targetCidr = "$ip/32"
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
@@ -47,7 +53,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
                 val d = o.optString("FirewallRuleDescription", "")
                 if (!d.startsWith(RuleState.LH_PREFIX)) continue
                 val cidr = o.optString("CidrBlock", "")
-                if (cidr == "$ip/32" && d == desc) {
+                if (cidr == targetCidr) {
                     return Rule(
                         o.optString("Protocol", "TCP"),
                         o.optString("Port", ""),
@@ -68,9 +74,10 @@ class LighthouseClient(private val cfg: SecureConfig) {
     fun add(ip: String): Pair<String, String> {
         val desc = "${RuleState.LH_PREFIX}${cfg.lhPorts.replace(",", "_")}".take(64)
         val cidr = "$ip/32"
-        if (findOurRule(ip, desc) != null) {
-            L.d("轻量规则已存在，跳过新增: $cidr")
-            return cidr to desc
+        findOurRule(ip)?.let { existing ->
+            // 回填云端真实描述：关闭时用它精确匹配删除，避免端口变更导致删不掉
+            L.d("轻量规则已存在，跳过新增: $cidr（云端描述=${existing.desc}）")
+            return cidr to existing.desc
         }
         val rule = Rule("TCP", cfg.lhPorts, cidr, "ACCEPT", desc)
         val payload = buildCreatePayload(rule)
@@ -96,7 +103,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
                 val o = rules.getJSONObject(i)
                 val d = o.optString("FirewallRuleDescription", "")
                 val c = o.optString("CidrBlock", "")
-                if (d == desc && c == cidr) {
+                if (d.startsWith(RuleState.LH_PREFIX) && c == cidr) {
                     found = Rule(
                         o.optString("Protocol", "TCP"),
                         o.optString("Port", ""),

@@ -25,11 +25,10 @@
   <text x="78" y="438" font-family="sans-serif" font-size="17" fill="#202124">腾讯云轻量防火墙</text>
 
   <rect x="42" y="470" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
-  <text x="78" y="488" font-family="sans-serif" font-size="17" fill="#202124">EdgeOne（实验性）</text>
+  <text x="78" y="488" font-family="sans-serif" font-size="17" fill="#202124">腾讯云EdgeOne</text>
 
-  <rect x="42" y="520" width="22" height="22" rx="4" fill="#1A73E8"/>
-  <path d="M47 531 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
-  <text x="78" y="538" font-family="sans-serif" font-size="17" fill="#202124">阿里云 ESA</text>
+  <rect x="42" y="520" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
+  <text x="78" y="538" font-family="sans-serif" font-size="17" fill="#202124">阿里云 ESA（暂停用）</text>
 
   <text x="42" y="570" font-family="sans-serif" font-size="12" fill="#5F6368">↑ 三项垂直排列、统一左对齐</text>
 
@@ -48,5 +47,5 @@
   <text x="34" y="792" font-family="monospace" font-size="12" fill="#3C4043">=== 开启：放行当前公网 IP ===</text>
   <text x="34" y="814" font-family="monospace" font-size="12" fill="#3C4043">当前公网 IP: x.x.x.x</text>
   <text x="34" y="836" font-family="monospace" font-size="12" fill="#3C4043">轻量：规则已新增 DynIPMobile-...</text>
-  <text x="34" y="858" font-family="monospace" font-size="12" fill="#3C4043">ESA：规则已创建 Id=...</text>
+  <text x="34" y="858" font-family="monospace" font-size="12" fill="#3C4043">ESA：暂停用（RAM 不支持）</text>
 </svg>
