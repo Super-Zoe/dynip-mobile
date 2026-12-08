@@ -65,22 +65,31 @@ class EdgeOneClient(private val cfg: SecureConfig) {
      * 构造 App 独立的「排他拦截」规则，与 fnOS 已跑通的规则同构：
      * 客户端 IP 不在白名单 → 拦截，等价于只放行当前公网 IP。
      *
-     * 免费版「基础访问管控」只支持 Monitor（观察）/ Block（拦截），
-     * Allow 属「精准匹配规则」能力，传 Allow 会直接报 InvalidParameter。
-     * 这里固定 Block + not in，不再读取可配置项，避免旧配置残留导致失败；
-     * Priority 是精准匹配规则的概念，基础访问管控不传该字段。
+     * 关键：API 层的动作名是 Deny（拦截）/ Monitor（观察），不是控制台文案里的 Block；
+     * 传 Allow 或 Block 都会报 InvalidParameter（腾讯云官方文档示例为 Action.Name=Deny）。
+     * Priority 官方示例为 10、范围 1~100，传 0 也会被拒绝。
+     * 这里固定 Deny + not in + Priority=10，不再读取可配置项，避免旧配置残留。
      */
     private fun buildRule(ip: String, name: String): JSONObject {
         val condition = "\${http.request.ip} not in ['$ip']"
         return JSONObject()
             .put("Name", name)
             .put("Condition", condition)
-            .put("Action", JSONObject().put("Name", "Block"))
+            .put("Action", JSONObject().put("Name", "Deny"))
+            .put("Priority", 10)
             .put("Enabled", "on")
     }
 
     /** expectPresent=true 用于 add（应存在），false 用于 remove（应已消失） */
     private fun write(rules: JSONArray, backupResp: String, expectPresent: Boolean) {
+        // 打印本次要写入的标记规则原文，便于下次失败时精确定位字段差异
+        for (i in 0 until rules.length()) {
+            val o = rules.optJSONObject(i) ?: continue
+            if (o.optString("Name", "").startsWith(RuleState.EO_PREFIX)) {
+                L.d("EO 写入目标规则(${(rules.length())} 条中): $o")
+                break
+            }
+        }
         val writeResp = JSONObject()
             .put("ZoneId", cfg.eoZoneId)
             .put("Entity", entity)

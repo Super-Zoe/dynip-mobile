@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
         cbLh = CheckBox(this).apply {
             text = "腾讯云轻量防火墙"; isChecked = true; textSize = 17f; setPadding(8, 8, 0, 8)
         }
-        // EO 免费版基础访问管控不支持「放行」，App 改用排他拦截（not in + Block）
+        // EO 免费版基础访问管控不支持「放行」，App 改用排他拦截（not in + Deny）
         // 实现只放行当前 IP；会拦截其他来源访问，故 EO 默认不勾选，按需开启。
         // ESA 默认勾选。
         cbEo = CheckBox(this).apply {
