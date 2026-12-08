@@ -4,7 +4,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.spec.GCMParameterSpec
@@ -46,10 +45,14 @@ object FieldCipher {
     /** 字段级加密：空串保持空串，其余返回 v1:... */
     fun encrypt(plain: String): String {
         if (plain.isEmpty()) return ""
-        val iv = ByteArray(IV_LEN).also { SecureRandom().nextBytes(it) }
+        // Keystore 密钥设置了 setRandomizedEncryptionRequired(true)，不允许调用方
+        // 自带 IV（否则报 Caller-provided IV not permitted）。改为让 Keystore
+        // 在 init(ENCRYPT_MODE) 时自动生成 IV，再通过 cipher.iv 取回拼进密文。
+        // 输出格式仍是 v1:<Base64(IV||密文)>，与旧数据兼容，decrypt 无需改动。
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.ENCRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, iv))
+            init(Cipher.ENCRYPT_MODE, key())
         }
+        val iv = cipher.iv
         val ct = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
         val blob = ByteArray(iv.size + ct.size) { i ->
             if (i < iv.size) iv[i] else ct[i - iv.size]
