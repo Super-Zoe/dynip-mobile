@@ -62,25 +62,45 @@ class EdgeOneClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 构造 App 独立的「排他拦截」规则，与 fnOS 已跑通的规则同构：
-     * 客户端 IP 不在白名单 → 拦截，等价于只放行当前公网 IP。
+     * 构造 App 独立的「排他拦截」规则：客户端 IP 不在白名单 → 拦截。
+     *
+     * 不再从零拼装规则，而是克隆站点上已跑通的 BasicAccessRule，只改
+     * Name / Condition / Enabled，并删除 Id；其余字段（RuleType、Priority、
+     * Action 等）沿用模板，确保与 API 已验证的结构完全一致。
      *
      * 关键：API 层的动作名是 Deny（拦截）/ Monitor（观察），不是控制台文案里的 Block；
      * 传 Allow 或 Block 都会报 InvalidParameter（腾讯云官方文档示例为 Action.Name=Deny）。
-     * Priority 官方示例为 10、范围 1~100，传 0 也会被拒绝。
      * Condition 必须用前置逻辑运算符 not：EdgeOne 官方文档只有 not 运算符，
      * 不存在后置 not in 写法；${http.request.ip} not in [...] 会被判为 InvalidParameter。
-     * fnOS 站点上真实存在且一直跑通的规则原文就是 not ${http.request.ip} in ['ip']。
-     * 这里固定 Deny + not ... in + Priority=10，不再读取可配置项，避免旧配置残留。
+     * 基础访问管控规则由 RuleType=BasicAccessRule 标识，Priority 与现有规则保持一致；
+     * 从零拼规则时缺少 RuleType / Priority 也会触发 InvalidParameter。
      */
-    private fun buildRule(ip: String, name: String): JSONObject {
+    private fun findBasicRuleTemplate(arr: JSONArray): JSONObject? {
+        var fallback: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            if (o.optString("RuleType", "") != "BasicAccessRule") continue
+            if (fallback == null) fallback = o
+            val condition = o.optString("Condition", "")
+            if (condition.contains("http.request.ip") && !condition.contains("country")) return o
+        }
+        return fallback
+    }
+
+    private fun buildRule(ip: String, name: String, arr: JSONArray): JSONObject {
         val condition = "not \${http.request.ip} in ['$ip']"
-        return JSONObject()
-            .put("Name", name)
-            .put("Condition", condition)
-            .put("Action", JSONObject().put("Name", "Deny"))
-            .put("Priority", 10)
-            .put("Enabled", "on")
+        val template = findBasicRuleTemplate(arr)
+        val rule = template?.let { JSONObject(it.toString()) } ?: JSONObject()
+        rule.remove("Id")
+        rule.put("Name", name)
+        rule.put("Condition", condition)
+        rule.put("Action", JSONObject().put("Name", "Deny"))
+        rule.put("Enabled", "on")
+        // 兜底：没有可用模板时显式补齐字段，避免再次因缺字段报 InvalidParameter
+        if (!rule.has("RuleType")) rule.put("RuleType", "BasicAccessRule")
+        if (!rule.has("Priority")) rule.put("Priority", 0)
+        L.d("EO 规则模板: ${template?.optString("Name", "") ?: "(无，使用默认字段)"}")
+        return rule
     }
 
     /** expectPresent=true 用于 add（应存在），false 用于 remove（应已消失） */
@@ -151,7 +171,7 @@ class EdgeOneClient(private val cfg: SecureConfig) {
             L.d("EO 标记规则已存在，先移除旧的再追加")
             removeTagged(arr)
         }
-        arr.put(buildRule(ip, name))
+        arr.put(buildRule(ip, name, arr))
         write(arr, before, expectPresent = true)
         L.d("EO 标记规则已追加: $name")
         return name
