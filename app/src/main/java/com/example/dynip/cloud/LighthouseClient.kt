@@ -47,7 +47,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
-            val rules = J.arr(resp, "FirewallRules")
+            val rules = J.arr(resp, "FirewallRuleSet")
             for (i in 0 until rules.length()) {
                 val o = rules.getJSONObject(i)
                 val d = o.optString("FirewallRuleDescription", "")
@@ -99,7 +99,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
-            val rules = J.arr(resp, "FirewallRules")
+            val rules = J.arr(resp, "FirewallRuleSet")
             val total = resp.optInt("TotalCount", 0)
             page++
             L.d("轻量查询第 $page 页: 本页 ${rules.length()} 条 / 云端总数 $total")
