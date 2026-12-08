@@ -53,6 +53,27 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "SDK platforms:" && ls "$ANDROID_HOME/platforms" 2>/dev/null || true
 
+      - name: Restore release signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -e
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/dynip-release.p12"
+          chmod 600 "$RUNNER_TEMP/dynip-release.p12"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/dynip-release.p12"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build release APK
         run: gradle --no-daemon assembleRelease
 
