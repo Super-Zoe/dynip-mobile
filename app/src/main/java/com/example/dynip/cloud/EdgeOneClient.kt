@@ -68,12 +68,12 @@ class EdgeOneClient(private val cfg: SecureConfig) {
      * 关键：API 层的动作名是 Deny（拦截）/ Monitor（观察），不是控制台文案里的 Block；
      * 传 Allow 或 Block 都会报 InvalidParameter（腾讯云官方文档示例为 Action.Name=Deny）。
      * Priority 官方示例为 10、范围 1~100，传 0 也会被拒绝。
-     * Condition 语法：官方只有 in / matches / like / contain 等匹配符，
-     * 没有 not in；“不在列表”要写逻辑非：not (${http.request.ip} in ['ip'])。
-     * 这里固定 Deny + not(...) + Priority=10，不再读取可配置项，避免旧配置残留。
+     * Condition 用 not in：fnOS 站点上真实存在且一直跑通的规则原文就是
+     * ${http.request.ip} not in ['ip']（基础访问管控层级），故按实证写回 not in。
+     * 这里固定 Deny + not in + Priority=10，不再读取可配置项，避免旧配置残留。
      */
     private fun buildRule(ip: String, name: String): JSONObject {
-        val condition = "not (\${http.request.ip} in ['$ip'])"
+        val condition = "\${http.request.ip} not in ['$ip']"
         return JSONObject()
             .put("Name", name)
             .put("Condition", condition)
@@ -97,6 +97,7 @@ class EdgeOneClient(private val cfg: SecureConfig) {
             .put("Entity", entity)
             .put("SecurityConfig", JSONObject())
             .put("SecurityPolicy", JSONObject().put("CustomRules", JSONObject().put("Rules", rules)))
+        L.d("EO 提交payload(脱敏): ${maskIps(writeResp.toString())}")
         call("ModifySecurityPolicy", writeResp.toString())
 
         // 写后校验：重新读取，按预期判断标记规则状态，不符则回滚
@@ -130,6 +131,16 @@ class EdgeOneClient(private val cfg: SecureConfig) {
     /** 开启：追加标记规则。返回规则 Name 供状态记录。 */
     fun add(ip: String): String {
         val before = describe().toString()
+        // 诊断：把 EO 读到的规则原文打出来（脱敏 IP），用于定位结构差异
+        try {
+            val root = JSONObject(before)
+            val respObj = root.optJSONObject("Response") ?: root
+            val rawArr = respObj.optJSONObject("SecurityPolicy")
+                ?.optJSONObject("CustomRules")?.optJSONArray("Rules")
+            L.d("EO 读到的规则原文(脱敏): ${maskIps(rawArr?.toString() ?: "(无)")}")
+        } catch (e: Exception) {
+            L.d("EO 规则原文打印失败: ${e.message}")
+        }
         val arr = rulesArray(JSONObject(before))
             ?: throw RuntimeException("EO 响应里没有 CustomRules.Rules，无法追加")
 
@@ -165,4 +176,8 @@ class EdgeOneClient(private val cfg: SecureConfig) {
             if (n.startsWith(RuleState.EO_PREFIX)) arr.remove(i)
         }
     }
+
+    /** 日志脱敏：把 IPv4 换成 x.x.x.x，避免公网 IP 留在日志/截图里 */
+    private fun maskIps(s: String): String =
+        s.replace(Regex("\\b\\d{1,3}(\\.\\d{1,3}){3}\\b"), "x.x.x.x")
 }
