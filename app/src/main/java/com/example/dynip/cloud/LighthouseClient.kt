@@ -88,22 +88,31 @@ class LighthouseClient(private val cfg: SecureConfig) {
 
     /** 关闭：删除记录中的那条规则 */
     fun remove(cidr: String, desc: String) {
-        if (cidr.isBlank() || desc.isBlank()) {
+        if (cidr.isBlank() && desc.isBlank()) {
             L.d("轻量无记录规则，跳过删除")
             return
         }
-        // 从云端按 desc+cidr 精确定位，避免删错；用创建时的端口
+        // 用 [] 包裹并打印长度，便于从日志发现不可见字符/前后空格
+        L.d("轻量删除开始: 目标cidr=[$cidr](${cidr.length}) 目标desc=[$desc](${desc.length})")
         var offset = 0
+        var page = 0
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
             val rules = J.arr(resp, "FirewallRules")
+            val total = resp.optInt("TotalCount", 0)
+            page++
+            L.d("轻量查询第 $page 页: 本页 ${rules.length()} 条 / 云端总数 $total")
             var found: Rule? = null
             for (i in 0 until rules.length()) {
                 val o = rules.getJSONObject(i)
                 val d = o.optString("FirewallRuleDescription", "")
                 val c = o.optString("CidrBlock", "")
-                if (d.startsWith(RuleState.LH_PREFIX) && c == cidr) {
+                L.d("  候选[$i]: desc=[$d](${d.length}) cidr=[$c](${c.length})")
+                // 优先：保存的 desc 与云端描述精确相等；兜底：App 前缀 + CIDR 相等
+                val descHit = desc.isNotBlank() && d == desc
+                val cidrHit = cidr.isNotBlank() && d.startsWith(RuleState.LH_PREFIX) && c == cidr
+                if (descHit || cidrHit) {
                     found = Rule(
                         o.optString("Protocol", "TCP"),
                         o.optString("Port", ""),
@@ -111,19 +120,20 @@ class LighthouseClient(private val cfg: SecureConfig) {
                         o.optString("Action", "ACCEPT"),
                         d
                     )
+                    val hitWay = if (descHit) "desc精确" else "前缀+cidr"
+                    L.d("  命中方式: $hitWay")
                     break
                 }
             }
             if (found != null) {
                 call("DeleteFirewallRules", buildDeletePayload(found))
-                L.d("轻量规则已删除: $cidr $desc")
+                L.d("轻量规则已删除: 云端desc=[${found.desc}] cidr=[${found.cidr}]")
                 return
             }
-            val total = resp.optInt("TotalCount", 0)
             offset += 100
             if (offset >= total) break
         }
-        L.d("轻量规则未找到（可能已被删），跳过: $cidr")
+        L.d("轻量规则未找到（可能已被删），跳过: cidr=[$cidr] desc=[$desc]")
     }
 
     private fun buildCreatePayload(r: Rule): String =
