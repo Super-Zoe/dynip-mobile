@@ -1,30 +1,27 @@
 package com.example.dynip.cloud
 
 import com.example.dynip.core.*
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 阿里云 ESA 免费版：复用控制台手动建的 IP 访问规则（Phase=ip_access_rule）。
+ * 阿里云 ESA 免费版：复用控制台手动建的 IP/网段分组（Custom List）。
  *
- * 为什么不用 CreateWafRule 新建：免费版该资源类型被套餐封死，
+ * 为什么不用 CreateWafRule 新建规则：免费版该资源类型被套餐封死，
  * CreateWafRule 会返回 %s.NotSupport（先 IpSrc，去掉 Expression 后
  * 变成 Phase.IpAccessRule.Type.IpAccessRule），官方诊断=套餐不支持。
- * fnOS 端在同一免费版上已跑通的路径是：ListWafRules 按 Id 定位 →
- * 只改 Config 里的 IP → UpdateWafRule 单条更新。这里照搬该路径。
+ * 改为在控制台已有的 IP 分组里「加/删一个 IP」，用 ListLists/GetList/UpdateList，
+ * 这组 API 免费版查询已实测可用，且被规则引用后改一处即可全局同步。
  *
- * 开启：记录原 Config → 把 Config 内全部 IP/CIDR 换成当前公网 IP → 写回
- * 关闭：用开启前记录的原始 Config 原样还原（不删规则，规则是长期存在的专属规则）
+ * 核心约束（用户要求）：始终不改变分组原有的 IP。
+ *   开启：GetList 读现有 Items → 追加当前公网 IP → UpdateList 写回（原有项原样保留）
+ *   关闭：GetList 读现有 Items → 只移除本次加入的 IP → UpdateList 写回（原有项原样保留）
+ * 快照只记「本次加了哪个 IP」，不备份整份列表，也不删任何非本次加入的项。
  */
 class EsaClient(private val cfg: SecureConfig) {
 
-    /** 开启时落地的快照：目标规则 Id + 开启前的原始 Config（关闭时精确还原） */
-    data class Snapshot(val ruleId: String, val originalConfig: String)
-
-    companion object {
-        private const val PHASE = "ip_access_rule"
-        // IPv4 或 IPv4/CIDR，掩码纳入同一 token（先替长 token，避免残尾）
-        private val IP_TOKEN = Regex("""\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?""")
-    }
+    /** 开启时落地的快照：目标分组 Id + 本次加入的 IP（关闭时精确移除它） */
+    data class Snapshot(val listId: String, val addedIp: String)
 
     private fun call(action: String, params: Map<String, String>): JSONObject {
         val body = AliyunSigner.buildBody(
@@ -40,114 +37,109 @@ class EsaClient(private val cfg: SecureConfig) {
         return resp
     }
 
-    /** 从 ListWafRules 结果里按顶层 Id 精确找到目标规则对象 */
-    private fun findRuleById(ruleId: String): JSONObject {
-        val resp = call(
-            "ListWafRules",
-            mapOf(
-                "SiteId" to cfg.aliSiteId,
-                "Phase" to PHASE,
-                "PageNumber" to "1",
-                "PageSize" to "100"
-            )
-        )
-        val rules = J.arr(resp, "Rules")
-        for (i in 0 until rules.length()) {
-            val obj = rules.optJSONObject(i) ?: continue
-            if (obj.optString("Id", "").trim() == ruleId.trim()) return obj
-        }
-        val seen = (0 until rules.length()).mapNotNull { rules.optJSONObject(it)?.optString("Id", "") }
-        throw RuntimeException("ESA 未找到 Id=$ruleId 的 IP 访问规则（返回 Id: ${seen.take(20)}），请核对规则 ID / SiteId / 规则阶段")
+    /** 读取分组详情：Name/Description/Items 同源，写回时其余字段原样带回去 */
+    private fun readList(listId: String): JSONObject {
+        val detail = call("GetList", mapOf("Id" to listId))
+        L.d("ESA GetList 原始返回(脱敏): ${maskIps(detail.toString())}")
+        return detail
     }
 
-    /**
-     * 开启：把目标规则的放行 IP 改成当前公网 IP，返回原始 Config 供关闭还原。
-     */
+    /** 取 Items 数组；读不到就中止，绝不盲目覆盖掉原有 IP */
+    private fun itemsOf(detail: JSONObject, listId: String): JSONArray =
+        detail.optJSONArray("Items")
+            ?: throw RuntimeException("ESA 分组 Id=$listId 未返回 Items 数组，已中止写入（防止覆盖原有 IP）。原始返回: ${maskIps(detail.toString())}")
+
+    /** 分组名称/描述兜底：GetList 若返回空，从 ListLists 按 Id 精确补齐 */
+    private fun metaFromListLists(listId: String): Pair<String, String> {
+        return try {
+            val resp = call("ListLists", emptyMap<String, String>())
+            val keys = resp.keys()
+            while (keys.hasNext()) {
+                val arr = resp.opt(keys.next()) ?: continue
+                if (arr !is JSONArray) continue
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    if (o.optString("Id", "").trim() == listId) {
+                        return o.optString("Name", "").trim() to o.optString("Description", "").trim()
+                    }
+                }
+            }
+            "" to ""
+        } catch (e: Exception) {
+            L.e("ESA ListLists 元数据兜底失败: ${e.message}")
+            "" to ""
+        }
+    }
+
+    /** 写回分组：只改 Items；Name/Description 用读取到的原值（缺失则从 ListLists 补） */
+    private fun writeBack(listId: String, detail: JSONObject, items: JSONArray) {
+        var name = detail.optString("Name", "").trim()
+        var desc = detail.optString("Description", "").trim()
+        if (name.isBlank() || desc.isBlank()) {
+            val (n, d) = metaFromListLists(listId)
+            if (name.isBlank()) name = n
+            if (desc.isBlank()) desc = d
+        }
+        if (name.isBlank()) {
+            throw RuntimeException("ESA 分组 Id=$listId 读不到 Name，已中止写入（避免改掉分组名称）")
+        }
+        call(
+            "UpdateList",
+            mapOf(
+                "Id" to listId,
+                "Name" to name,
+                "Description" to desc,
+                "Items" to items.toString()
+            )
+        )
+    }
+
+    /** 开启：把当前公网 IP 追加进分组，原有 IP 保持不变 */
     fun add(ip: String): Snapshot {
-        val ruleId = cfg.esaRuleId.trim()
-        if (ruleId.isBlank()) throw RuntimeException("ESA 规则 ID 未配置")
+        val listId = cfg.esaListId.trim()
+        if (listId.isBlank()) throw RuntimeException("ESA 分组 ID 未配置")
 
-        val rule = findRuleById(ruleId)
-        val config = rule.optJSONObject("Config")
-            ?: throw RuntimeException("ESA 规则 Id=$ruleId 缺少 Config 对象，无法安全更新")
-        val original = config.toString()
+        val detail = readList(listId)
+        val items = itemsOf(detail, listId)
+        val existing = (0 until items.length()).map { items.optString(it) }.filter { it.isNotBlank() }
+        L.d("ESA 分组 Id=$listId 原有 Items(${existing.size}): ${maskIps(existing.joinToString(" "))}")
 
-        // 提取 Config 内全部 IP/CIDR token
-        val oldIps = IP_TOKEN.findAll(original).map { it.value }.distinct().toList()
-        if (oldIps.isEmpty()) {
-            throw RuntimeException("ESA 规则 Id=$ruleId 的 Config 内没有 IP/CIDR，无法替换（请确认该规则是 IP 访问规则且已填占位 IP）")
+        // 已在分组内：不新增；关闭时也不移除，避免误删用户原有项
+        if (existing.any { it.trim() == ip.trim() }) {
+            L.d("ESA 分组已包含 $ip，跳过新增（关闭时不会移除该项）")
+            return Snapshot(listId, "")
         }
 
-        val updated = replaceIps(original, oldIps, ip)
-
-        // 骨架校验：抹掉所有 IP token 与逗号后应完全一致，证明只动了 IP
-        val allIps = (oldIps + ip).distinct()
-        if (stripIps(original, allIps) != stripIps(updated, allIps)) {
-            throw RuntimeException("ESA Config 骨架校验失败，已中止写入（防止误改其他字段）")
-        }
-
-        call(
-            "UpdateWafRule",
-            mapOf(
-                "SiteId" to cfg.aliSiteId,
-                "Id" to ruleId,
-                "Config" to JSONObject(updated).toString()
-            )
-        )
-        L.d("ESA 目标规则已放行: Id=$ruleId，原 IP=[${oldIps.joinToString(" ")}] → $ip（其余字段未动）")
-        return Snapshot(ruleId, original)
+        val newItems = JSONArray()
+        existing.forEach { newItems.put(it) }
+        newItems.put(ip)
+        writeBack(listId, detail, newItems)
+        L.d("ESA 分组已新增当前公网 IP: Id=$listId, +$ip（原有 ${existing.size} 项未改动）")
+        return Snapshot(listId, ip)
     }
 
-    /**
-     * 关闭：用开启前的原始 Config 原样还原，规则本身保留（App 专属长期规则）。
-     */
+    /** 关闭：只移除本次加入的 IP，原有 IP 保持不变 */
     fun remove(snapshot: Snapshot) {
-        if (snapshot.ruleId.isBlank()) {
-            L.d("ESA 无目标规则 Id，跳过还原")
+        if (snapshot.listId.isBlank()) {
+            L.d("ESA 无分组 Id，跳过移除")
             return
         }
-        if (snapshot.originalConfig.isBlank()) {
-            L.d("ESA 无原始 Config 备份，跳过还原（请到控制台核对规则 IP）")
+        if (snapshot.addedIp.isBlank()) {
+            L.d("ESA 本次未新增 IP（原本已存在），跳过移除")
             return
         }
-        call(
-            "UpdateWafRule",
-            mapOf(
-                "SiteId" to cfg.aliSiteId,
-                "Id" to snapshot.ruleId,
-                "Config" to snapshot.originalConfig
-            )
-        )
-        L.d("ESA 目标规则已还原原始 Config: Id=${snapshot.ruleId}")
+        val detail = readList(snapshot.listId)
+        val items = itemsOf(detail, snapshot.listId)
+        val kept = (0 until items.length())
+            .map { items.optString(it) }
+            .filter { it.isNotBlank() && it.trim() != snapshot.addedIp.trim() }
+        val newItems = JSONArray()
+        kept.forEach { newItems.put(it) }
+        writeBack(snapshot.listId, detail, newItems)
+        L.d("ESA 分组已移除本次加入的 IP: Id=${snapshot.listId}, -${snapshot.addedIp}（保留 ${kept.size} 项原有 IP）")
     }
 
-    /** 兼容旧调用：只有 ruleId 没有备份时，不做破坏性操作 */
-    fun remove(ruleId: String) {
-        L.d("ESA 检测到旧状态（无 Config 备份），跳过还原: Id=$ruleId")
-    }
-
-    /** 按 token 长度降序替换（先替长 CIDR，再替短 IP），并折叠重复项 */
-    private fun replaceIps(text: String, oldIps: List<String>, newIp: String): String {
-        var out = text
-        for (old in oldIps.sortedByDescending { it.length }) {
-            if (old == newIp) continue
-            out = out.replace(old, newIp)
-        }
-        // 折叠连续重复：JSON 数组 ["ip","ip"] → ["ip"]；字符串值 "ip,ip" → "ip"
-        val quoted = "\"$newIp\""
-        repeat(5) {
-            val before = out
-            out = out.replace("$quoted,$quoted", quoted)
-                     .replace("$newIp,$newIp", newIp)
-            if (out == before) return@repeat
-        }
-        return out
-    }
-
-    /** 抹掉所有 IP token 与逗号，用于骨架对比 */
-    private fun stripIps(text: String, ips: List<String>): String {
-        var out = text
-        for (ip in ips.sortedByDescending { it.length }) out = out.replace(ip, "")
-        return out.replace(",", "")
-    }
+    /** IPv4（含 CIDR）脱敏，日志不泄露真实 IP */
+    private fun maskIps(s: String): String =
+        s.replace(Regex("""\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?"""), "x.x.x.x")
 }
