@@ -41,12 +41,13 @@ class EsaClient(private val cfg: SecureConfig) {
     /** 开启：新建放行规则，返回新规则 Id */
     fun add(ip: String): String {
         val rulesetId = getRulesetId()
-        // 官方文档：ip_access_rule 必填 Expression + Action；Config 另有 Value（IP访问控制值）。
-        // 生产规则实际用 Value 存 IP。两者都填，兼容不同版本校验。
+        // 免费版 ESA 不支持 ip.src 资源类型（CreateWafRule 传 Expression 会报
+        // IpSrc.NotSupported: The specified resource type ipSrc is not supported，
+        // 官方诊断明确为「套餐不支持该资源类型」）。故不传 Expression，
+        // 只用 Value（IP 访问控制值）承载 IP，保留 Action/Name/Status。
         val config = JSONObject()
             .put("Name", "${RuleState.EO_PREFIX}$ip".take(64))
             .put("Value", ip)
-            .put("Expression", "ip.src eq $ip")
             .put("Action", "bypass")
             .put("Status", "on")
 
