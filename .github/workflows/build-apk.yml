@@ -53,6 +53,7 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "SDK platforms:" && ls "$ANDROID_HOME/platforms" 2>/dev/null || true
 
+      # Keystore 使用 PBE-SHA1-3DES + SHA1 MAC，兼容 Java keytool/apksigner 读取。
       - name: Restore release signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
