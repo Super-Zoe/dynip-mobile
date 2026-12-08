@@ -68,10 +68,12 @@ class EdgeOneClient(private val cfg: SecureConfig) {
      * 关键：API 层的动作名是 Deny（拦截）/ Monitor（观察），不是控制台文案里的 Block；
      * 传 Allow 或 Block 都会报 InvalidParameter（腾讯云官方文档示例为 Action.Name=Deny）。
      * Priority 官方示例为 10、范围 1~100，传 0 也会被拒绝。
-     * 这里固定 Deny + not in + Priority=10，不再读取可配置项，避免旧配置残留。
+     * Condition 语法：官方只有 in / matches / like / contain 等匹配符，
+     * 没有 not in；“不在列表”要写逻辑非：not (${http.request.ip} in ['ip'])。
+     * 这里固定 Deny + not(...) + Priority=10，不再读取可配置项，避免旧配置残留。
      */
     private fun buildRule(ip: String, name: String): JSONObject {
-        val condition = "\${http.request.ip} not in ['$ip']"
+        val condition = "not (\${http.request.ip} in ['$ip'])"
         return JSONObject()
             .put("Name", name)
             .put("Condition", condition)

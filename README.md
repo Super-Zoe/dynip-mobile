@@ -32,11 +32,11 @@
 > **EO 实现方式（重要）**：腾讯云把自定义规则分为「基础访问管控」和「精准匹配规则」。基础访问管控只支持**观察（Monitor）/ 拦截（Block）**，不接受「放行（Allow）」——实测 App 传 `Allow` 会报 `InvalidParameter: 无效的参数`。因此 App 已改为与 fnOS 跑通的那条同构的**排他拦截**：
 >
 > ```
-> 条件：${http.request.ip} not in ['当前公网 IP']
+> 条件：not (${http.request.ip} in ['当前公网 IP'])
 > 动作：Deny（拦截，API 取值；控制台文案为「拦截」）
 > ```
 >
-> 注意：API 层动作名是 `Deny` / `Monitor`，不是 `Block` / `Allow`，传错会报 `InvalidParameter`；优先级 `Priority` 范围 1~100。
+> 注意：API 层动作名是 `Deny` / `Monitor`，不是 `Block` / `Allow`；表达式没有 `not in` 操作符，「不在列表」必须写成逻辑非 `not (... in [...])`；优先级 `Priority` 范围 1~100。传错任意一项都会报 `InvalidParameter`。
 >
 > 效果：**只放行当前公网 IP，其余所有来源的访问都会被拦截**。这是产品能力限制下的等价实现，不是真正意义的「放行」动作。EO 免费版没有单条增删接口，App 只能整份覆盖写回，并带写后校验 + 失败自动回滚，不会破坏现有规则。
 >

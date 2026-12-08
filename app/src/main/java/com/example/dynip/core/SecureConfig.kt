@@ -48,7 +48,7 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_EO_ZONE, "") ?: ""
         set(v) = prefs.edit().putString(K_EO_ZONE, v).apply()
 
-    // EO 追加规则固定为「排他拦截」（not in + Deny）写死在 EdgeOneClient，
+    // EO 追加规则固定为「排他拦截」（not(... in...) + Deny）写死在 EdgeOneClient，
     // 无需可配置项；旧版本残留的 eo_action / eo_priority 偏好不再读取。
 
     // 阿里云
