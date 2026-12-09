@@ -135,26 +135,15 @@ class MainActivity : AppCompatActivity() {
             background = roundedBg("#F1F3F4", "#E8EAED")
             setPadding(dp(12f), dp(8f), dp(12f), dp(8f))
         }
-        val btnRefreshIp = Button(this).apply { text = "刷新当前 IP"; textSize = 13f }
-        val btnSettings = Button(this).apply { text = getString(R.string.btn_settings); textSize = 13f }
-        val btnClearLog = Button(this).apply { text = "清空日志"; textSize = 13f }
+        // 三个按钮各用一种柔和色，便于快速区分
+        val btnRefreshIp = actionButton("刷新当前 IP", "#E8F0FE", "#1A73E8", "#1557B0")
+        val btnSettings = actionButton(getString(R.string.btn_settings), "#E6F4EA", "#1E8E3E", "#137333")
+        val btnClearLog = actionButton("清空日志", "#FEF7E0", "#F9AB00", "#A8660D")
         listOf(btnRefreshIp, btnSettings, btnClearLog).forEach { b ->
             btnRow.addView(b, LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(btnRow, cardLp())
-
-        val warnCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#FCE8E6", "#F5CAC4")
-            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
-        }
-        warnCard.addView(TextView(this).apply {
-            text = "注意：手机流量多为运营商共享出口 IP，放行它等于放行同一出口的其他用户。请在可信网络下使用，或改用 WireGuard/Tailscale。"
-            textSize = 12f
-            setTextColor(Color.parseColor("#B3261E"))
-        }, wrapLp())
-        root.addView(warnCard, cardLp())
 
         val logCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -176,11 +165,11 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(scroll)
 
-        L.onLine { line -> runOnUiThread { tvLog.append(line + "\n") } }
+        L.onRender { text -> runOnUiThread { tvLog.text = text } }
 
         switchCard.setOnClickListener { switchEnable.toggle() }
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        btnClearLog.setOnClickListener { tvLog.text = "" }
+        btnClearLog.setOnClickListener { L.clear() }
         btnRefreshIp.setOnClickListener { refreshPublicIp() }
 
         switchEnable.setOnCheckedChangeListener { _, checked ->
@@ -253,6 +242,20 @@ class MainActivity : AppCompatActivity() {
         setColor(Color.parseColor(fill))
         if (stroke != null) setStroke(dp(2f), Color.parseColor(stroke))
     }
+
+    /** 主页操作按钮：柔和底色 + 描边 + 同色系文字，三按钮各一色 */
+    private fun actionButton(text: String, fill: String, stroke: String, textColor: String) =
+        Button(this).apply {
+            this.text = text
+            textSize = 13f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10f).toFloat()
+                setColor(Color.parseColor(fill))
+                setStroke(dp(1f), Color.parseColor(stroke))
+            }
+            setTextColor(Color.parseColor(textColor))
+        }
 
     private fun wrapLp(top: Float = 0f) = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {

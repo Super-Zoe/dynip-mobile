@@ -35,12 +35,16 @@ class SettingsActivity : AppCompatActivity() {
         // dp 换算：避免裸像素在高密度屏上被压缩（与 README 图的 dp 尺寸对齐）
         fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
 
-        val root = LinearLayout(this).apply {
+        // 外层：上方字段区可滚动，下方备份区吸底固定（不随字段滚动）
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#F1F3F4"))
-            setPadding(dp(20f), dp(20f), dp(20f), dp(24f))
+            setPadding(dp(20f), dp(20f), dp(20f), dp(20f))
         }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(root) }
+        outer.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // ── 视觉：分区卡片（浅色填充 + 浅色描边，圆角 18dp），与 README 图一致 ──
         fun card(fill: String, stroke: String) = LinearLayout(this).apply {
@@ -189,7 +193,11 @@ class SettingsActivity : AppCompatActivity() {
         backupRow.addView(btnExport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         backupRow.addView(btnImport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         backupCard.addView(backupRow)
-        root.addView(backupCard, cardLp())
+        // 备份区吸底：脱离滚动内容，固定在字段区下方
+        outer.addView(backupCard, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(8f), 0, 0) })
 
         // ── ⑤ 操作按钮 ──
         val btnRow = LinearLayout(this).apply {
@@ -227,7 +235,7 @@ class SettingsActivity : AppCompatActivity() {
             finish()
         }
 
-        setContentView(scroll)
+        setContentView(outer)
     }
 
     private fun currentPassword(): CharArray? {

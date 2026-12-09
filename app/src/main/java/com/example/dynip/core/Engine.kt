@@ -19,13 +19,17 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
     data class Result(val ok: Boolean, val message: String)
 
     suspend fun enable(useLh: Boolean, useEo: Boolean, useEsa: Boolean): Result = withContext(Dispatchers.IO) {
+        L.startRun()
         try {
             val missing = cfg.isReady(useLh, useEo, useEsa)
-            if (missing != null) return@withContext Result(false, "配置未完成: $missing")
+            if (missing != null) {
+                L.e("配置未完成: $missing")
+                return@withContext Result(false, "配置未完成: $missing")
+            }
 
-            L.d("=== 开启：放行当前公网 IP ===")
+            L.i("=== 开启：放行当前公网 IP ===")
             val ip = IpFetcher.fetch()
-            L.d("当前公网 IP: $ip（注意：流量下多为 CGNAT 共享出口）")
+            L.i("当前公网 IP: $ip")
 
             var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
             val errors = mutableListOf<String>()
@@ -54,8 +58,10 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 esaOriginalConfig = esaOriginalConfig
             ))
 
-            if (errors.isEmpty()) Result(true, "已放行 $ip（轻量/EO/ESA 全部成功）")
-            else Result(false, "部分成功，IP=$ip；失败: ${errors.joinToString("; ")}")
+            val msg = if (errors.isEmpty()) "已放行 $ip（轻量/EO/ESA 全部成功）"
+                      else "部分成功，IP=$ip；失败: ${errors.joinToString("; ")}"
+            L.i(msg)
+            Result(errors.isEmpty(), msg)
         } catch (e: Exception) {
             L.e("开启异常: ${e.message}")
             Result(false, "开启失败: ${e.message}")
@@ -63,10 +69,12 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
     }
 
     suspend fun disable(): Result = withContext(Dispatchers.IO) {
+        L.startRun()
         try {
             val s = state.load()
-            L.d("=== 关闭：撤销放行 ===")
+            L.i("=== 关闭：撤销放行 ===")
             if (!s.enabled && s.ip.isBlank()) {
+                L.i("当前没有已放行的规则")
                 return@withContext Result(true, "当前没有已放行的规则")
             }
             val errors = mutableListOf<String>()
@@ -86,8 +94,10 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             }
 
             state.clear()
-            if (errors.isEmpty()) Result(true, "已撤销放行（IP=${s.ip}）")
-            else Result(false, "已清空本地状态，但删除时出错: ${errors.joinToString("; ")}")
+            val msg = if (errors.isEmpty()) "已撤销放行（IP=${s.ip}）"
+                      else "已清空本地状态，但删除时出错: ${errors.joinToString("; ")}"
+            L.i(msg)
+            Result(errors.isEmpty(), msg)
         } catch (e: Exception) {
             L.e("关闭异常: ${e.message}")
             Result(false, "关闭失败: ${e.message}")
