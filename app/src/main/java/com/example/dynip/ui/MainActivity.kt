@@ -110,12 +110,14 @@ class MainActivity : AppCompatActivity() {
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
 
         // 卡片内的小输入框，白底圆角 + 明文
-        fun inlineField(parent: LinearLayout, label: String, initial: String, hint: String): EditText {
-            parent.addView(TextView(this).apply {
-                text = fieldLabel(label)
-                textSize = 13f
-                setPadding(0, dp(10f), 0, dp(4f))
-            }, wrapLp())
+        fun inlineField(parent: LinearLayout, label: String, initial: String, hint: String, showLabel: Boolean = true): EditText {
+            if (showLabel) {
+                parent.addView(TextView(this).apply {
+                    text = fieldLabel(label)
+                    textSize = 13f
+                    setPadding(0, dp(10f), 0, dp(4f))
+                }, wrapLp())
+            }
             return EditText(this).apply {
                 setText(initial)
                 this.hint = hint
@@ -131,7 +133,8 @@ class MainActivity : AppCompatActivity() {
                 }
                 setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
                 parent.addView(this, LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { if (!showLabel) setMargins(0, dp(10f), 0, 0) })
             }
         }
 
@@ -168,18 +171,27 @@ class MainActivity : AppCompatActivity() {
         ).apply { setMargins(0, 0, 0, dp(6f)) })
 
         val etRulePorts = inlineField(ruleCard, "放行端口（如 22 或 8000,8001）", cfg.lhPorts, "22")
-        ruleCard.addView(TextView(this).apply {
+        // 传输协议标签与 TCP/UDP 同行：左侧标签、右侧选项，垂直居中
+        val protoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        protoRow.addView(TextView(this).apply {
             text = fieldLabel("传输协议")
             textSize = 13f
-            setPadding(0, dp(10f), 0, dp(4f))
-        }, wrapLp())
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(10f), dp(12f), dp(4f)) })
         val ruleProtoGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         val rbRuleTcp = RadioButton(this).apply { text = "TCP"; textSize = 14f }
         val rbRuleUdp = RadioButton(this).apply { text = "UDP"; textSize = 14f }
         ruleProtoGroup.addView(rbRuleTcp)
         ruleProtoGroup.addView(rbRuleUdp)
         ruleProtoGroup.check(if (cfg.lhProtocol.equals("UDP", ignoreCase = true)) rbRuleUdp.id else rbRuleTcp.id)
-        ruleCard.addView(ruleProtoGroup, wrapLp())
+        protoRow.addView(ruleProtoGroup, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(10f), 0, dp(4f)) })
+        ruleCard.addView(protoRow, wrapLp())
 
         val cbUseCustom = CheckBox(this).apply {
             text = "使用自定义 IP"
@@ -188,27 +200,31 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
         ruleCard.addView(cbUseCustom, wrapLp(10f))
-        val etCustomIp = inlineField(ruleCard, "IP 地址", cfg.customIp, "留空则使用自动获取的公网 IP")
+        // 删除「IP 地址」标签文字，仅保留输入框与 hint
+        val etCustomIp = inlineField(ruleCard, "", cfg.customIp, "留空则使用自动获取的公网 IP", showLabel = false)
         root.addView(ruleCard, cardLp())
 
-        // ② 放行范围：三云勾选垂直排列、统一左对齐
+        // ② 放行范围：无标题，三云勾选项调至合适大小并靠卡片右侧对齐
         val cloudCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#FFF9F2", "#F5DCC3")
-            setPadding(dp(16f), dp(8f), dp(16f), dp(12f))
+            setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
         }
-        cloudCard.addView(dottedTitle("放行范围", "#F9AB00"), titleLp())
         cbLh = CheckBox(this).apply {
-            text = "腾讯云轻量防火墙"; isChecked = true; textSize = 17f; setPadding(dp(8f), dp(8f), 0, dp(8f))
+            text = "腾讯云轻量防火墙"; isChecked = true; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
         // EO 免费版基础访问管控不支持「放行」，App 改用排他拦截（not(... in...) + Deny）
         cbEo = CheckBox(this).apply {
-            text = "腾讯云EdgeOne"; isChecked = false; textSize = 17f; setPadding(dp(8f), dp(8f), 0, dp(8f))
+            text = "腾讯云EdgeOne"; isChecked = false; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
         cbEsa = CheckBox(this).apply {
-            text = "阿里云 ESA"; isChecked = true; textSize = 17f; setPadding(dp(8f), dp(8f), 0, dp(8f))
+            text = "阿里云 ESA"; isChecked = true; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
-        listOf(cbLh, cbEo, cbEsa).forEach { cloudCard.addView(it, wrapLp()) }
+        listOf(cbLh, cbEo, cbEsa).forEach { cb ->
+            cloudCard.addView(cb, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { gravity = Gravity.END })
+        }
         root.addView(cloudCard, cardLp())
 
         // ③ 临时放行：居中圆形按钮，位于放行范围卡下方；状态/点击逻辑与样式不变
@@ -298,8 +314,9 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
+        // 两个按钮仅色系不同（蓝/绿），同为浅底 + 描边 + 同色系文字，视觉权重相当、均非实心主按钮
         val btnExport = dialogButton("导出配置", "#E8F0FE", "#1A73E8", "#1557B0")
-        val btnImport = dialogButton("导入配置", "#F1F3F4", "#DADCE0", "#5F6368")
+        val btnImport = dialogButton("导入配置", "#E6F4EA", "#1E8E3E", "#137333")
         backupRow.addView(btnExport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         backupRow.addView(btnImport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         backupBody.addView(backupRow)
