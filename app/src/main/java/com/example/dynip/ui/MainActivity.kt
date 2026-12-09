@@ -204,12 +204,14 @@ class MainActivity : AppCompatActivity() {
         val etCustomIp = inlineField(ruleCard, "", cfg.customIp, "留空则使用自动获取的公网 IP", showLabel = false)
         root.addView(ruleCard, cardLp())
 
-        // ② 放行范围：无标题，三云勾选项调至合适大小并靠卡片右侧对齐
+        // ② 放行范围：无标题，卡片内左右两栏；左侧三云选项纵向靠左，右侧圆形按钮垂直居中、右对齐
         val cloudCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             background = roundedBg("#FFF9F2", "#F5DCC3")
             setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
         }
+        val cloudChecks = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         cbLh = CheckBox(this).apply {
             text = "腾讯云轻量防火墙"; isChecked = true; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
@@ -221,13 +223,13 @@ class MainActivity : AppCompatActivity() {
             text = "阿里云 ESA"; isChecked = true; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
         listOf(cbLh, cbEo, cbEsa).forEach { cb ->
-            cloudCard.addView(cb, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { gravity = Gravity.END })
+            cloudChecks.addView(cb, wrapLp())
         }
-        root.addView(cloudCard, cardLp())
+        cloudCard.addView(cloudChecks, LinearLayout.LayoutParams(
+            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+        ).apply { setMargins(0, 0, dp(16f), 0) })
 
-        // ③ 临时放行：居中圆形按钮，位于放行范围卡下方；状态/点击逻辑与样式不变
+        // ③ 临时放行：圆形按钮移入放行范围卡右侧；样式、文字、状态与点击逻辑不变
         btnToggle = Button(this).apply {
             text = "OFF"
             textSize = 22f
@@ -241,10 +243,10 @@ class MainActivity : AppCompatActivity() {
                 setStroke(dp(2f), Color.parseColor("#5F6368"))
             }
         }
-        root.addView(btnToggle, LinearLayout.LayoutParams(dp(88f), dp(88f)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            setMargins(0, dp(2f), 0, dp(14f))
+        cloudCard.addView(btnToggle, LinearLayout.LayoutParams(dp(88f), dp(88f)).apply {
+            gravity = Gravity.END
         })
+        root.addView(cloudCard, cardLp())
 
         // ④ 操作按钮：三色区分，整块成卡，不加标题文字
         val btnCard = LinearLayout(this).apply {
