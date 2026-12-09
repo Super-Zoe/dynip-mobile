@@ -1,15 +1,14 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1190" width="420" height="1190" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1100" width="420" height="1100" role="img">
   <title>DynIP Mobile 主界面</title>
-  <desc>放行参数卡（公网 IP 无标题显示，端口、协议、使用自定义 IP、IP 地址）、居中圆形 ON/OFF 临时放行按钮、放行范围、三色操作按钮、分级日志，以及页面末尾默认收起的配置备份文字入口</desc>
-  <rect width="420" height="1190" fill="#F1F3F4"/>
+  <desc>无标题的放行参数卡（可点击的公网IP/自定义IP标注与 IP 值、端口、协议、使用自定义 IP、IP 地址）、无卡片的缩小圆形 ON/OFF 按钮、放行范围、配置密钥/配置备份/清空日志三色按钮、分级日志，以及由配置备份按钮展开收起的页面底部备份卡</desc>
+  <rect width="420" height="1100" fill="#F1F3F4"/>
   <rect x="0" y="0" width="420" height="64" fill="#1A73E8"/>
   <text x="24" y="41" font-family="sans-serif" font-size="20" fill="#FFFFFF" font-weight="bold">DynIP Mobile</text>
 
-  <!-- ① 放行参数：公网 IP 无标题并入本卡，只有四项配置 -->
+  <!-- ① 放行参数：无标题，IP 标注随复选框切换且可点击刷新 -->
   <rect x="20" y="84" width="380" height="290" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
-  <circle cx="34" cy="108" r="4" fill="#1A73E8"/>
-  <text x="46" y="113" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">放行参数</text>
-  <text x="210" y="158" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#1557B0" font-weight="bold">x.x.x.x</text>
+  <text x="210" y="118" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1A73E8" font-weight="bold">公网IP</text>
+  <text x="210" y="158" text-anchor="middle" font-family="sans-serif" font-size="30" fill="#1557B0" font-weight="bold">x.x.x.x</text>
   <text x="36" y="190" font-family="sans-serif" font-size="12" fill="#5F6368">放行端口（如 22 或 8000,8001）</text>
   <rect x="36" y="196" width="348" height="26" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
   <text x="46" y="214" font-family="sans-serif" font-size="11" fill="#9AA0A6">22</text>
@@ -26,50 +25,45 @@
   <rect x="36" y="340" width="348" height="26" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
   <text x="46" y="358" font-family="sans-serif" font-size="11" fill="#9AA0A6">留空则使用自动获取的公网 IP</text>
 
-  <!-- ② 临时放行：居中圆形按钮直接显示 ON/OFF -->
-  <rect x="20" y="390" width="380" height="150" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
-  <circle cx="34" cy="414" r="4" fill="#1A73E8"/>
-  <text x="46" y="419" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">临时放行</text>
-  <circle cx="210" cy="474" r="48" fill="#1E8E3E" stroke="#137333" stroke-width="3"/>
-  <text x="210" y="483" text-anchor="middle" font-family="sans-serif" font-size="28" fill="#FFFFFF" font-weight="bold">ON</text>
+  <!-- ② 临时放行：无卡片、无标题，仅居中的小型圆形按钮 -->
+  <circle cx="210" cy="418" r="34" fill="#1E8E3E" stroke="#137333" stroke-width="2"/>
+  <text x="210" y="426" text-anchor="middle" font-family="sans-serif" font-size="22" fill="#FFFFFF" font-weight="bold">ON</text>
 
   <!-- ③ 放行范围：三云勾选 -->
-  <rect x="20" y="556" width="380" height="190" rx="18" fill="#FFF9F2" stroke="#F5DCC3" stroke-width="2"/>
-  <circle cx="34" cy="580" r="4" fill="#F9AB00"/>
-  <text x="46" y="585" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">放行范围</text>
-  <rect x="42" y="600" width="22" height="22" rx="4" fill="#1A73E8"/>
-  <path d="M47 611 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
-  <text x="78" y="618" font-family="sans-serif" font-size="17" fill="#202124">腾讯云轻量防火墙</text>
-  <rect x="42" y="652" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
-  <text x="78" y="670" font-family="sans-serif" font-size="17" fill="#202124">腾讯云EdgeOne</text>
-  <rect x="42" y="704" width="22" height="22" rx="4" fill="#1A73E8"/>
-  <path d="M47 715 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
-  <text x="78" y="722" font-family="sans-serif" font-size="17" fill="#202124">阿里云 ESA</text>
+  <rect x="20" y="468" width="380" height="190" rx="18" fill="#FFF9F2" stroke="#F5DCC3" stroke-width="2"/>
+  <circle cx="34" cy="492" r="4" fill="#F9AB00"/>
+  <text x="46" y="497" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">放行范围</text>
+  <rect x="42" y="512" width="22" height="22" rx="4" fill="#1A73E8"/>
+  <path d="M47 523 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
+  <text x="78" y="530" font-family="sans-serif" font-size="17" fill="#202124">腾讯云轻量防火墙</text>
+  <rect x="42" y="564" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
+  <text x="78" y="582" font-family="sans-serif" font-size="17" fill="#202124">腾讯云EdgeOne</text>
+  <rect x="42" y="616" width="22" height="22" rx="4" fill="#1A73E8"/>
+  <path d="M47 627 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
+  <text x="78" y="634" font-family="sans-serif" font-size="17" fill="#202124">阿里云 ESA</text>
 
-  <!-- ④ 操作按钮：三色区分，无标题文字 -->
-  <rect x="20" y="762" width="380" height="84" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
-  <rect x="36" y="790" width="112" height="32" rx="10" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1"/>
-  <text x="92" y="811" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">刷新当前 IP</text>
-  <rect x="154" y="790" width="112" height="32" rx="10" fill="#E6F4EA" stroke="#1E8E3E" stroke-width="1"/>
-  <text x="210" y="811" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#137333">配置密钥</text>
-  <rect x="272" y="790" width="112" height="32" rx="10" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1"/>
-  <text x="328" y="811" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#A8660D">清空日志</text>
+  <!-- ④ 操作按钮：配置密钥 / 配置备份 / 清空日志，无独立刷新 IP 按钮 -->
+  <rect x="20" y="674" width="380" height="84" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
+  <rect x="36" y="702" width="112" height="32" rx="10" fill="#E6F4EA" stroke="#1E8E3E"/>
+  <text x="92" y="723" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#137333">配置密钥</text>
+  <rect x="154" y="702" width="112" height="32" rx="10" fill="#F3E8FD" stroke="#7B1FA2"/>
+  <text x="210" y="723" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#7B1FA2">配置备份</text>
+  <rect x="272" y="702" width="112" height="32" rx="10" fill="#FEF7E0" stroke="#F9AB00"/>
+  <text x="328" y="723" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#A8660D">清空日志</text>
 
   <!-- ⑤ 运行日志：正常显示关键结果 + 每云操作细节 -->
-  <rect x="20" y="862" width="380" height="244" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
-  <circle cx="34" cy="886" r="4" fill="#1A73E8"/>
-  <text x="46" y="891" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">运行日志</text>
-  <text x="34" y="920" font-family="monospace" font-size="12" fill="#3C4043">[i] === 开启：放行当前公网 IP ===</text>
-  <text x="34" y="942" font-family="monospace" font-size="12" fill="#3C4043">[i] 当前公网 IP: x.x.x.x</text>
-  <text x="34" y="964" font-family="monospace" font-size="12" fill="#3C4043">[n] 公网 IP 来源 https://api.ipify.org</text>
-  <text x="34" y="986" font-family="monospace" font-size="12" fill="#3C4043">[n] 轻量规则已新增 x.x.x.x/32 TCP</text>
-  <text x="34" y="1008" font-family="monospace" font-size="12" fill="#3C4043">[n] EO 标记规则已追加 DynIPMobile-...</text>
-  <text x="34" y="1030" font-family="monospace" font-size="12" fill="#3C4043">[n] ESA 目标规则已放行 Id=...</text>
-  <text x="34" y="1052" font-family="monospace" font-size="12" fill="#3C4043">[i] 已放行 x.x.x.x（全部成功）</text>
-  <text x="34" y="1080" font-family="sans-serif" font-size="11" fill="#5F6368">出错时自动展开全部细节，便于排障</text>
+  <rect x="20" y="774" width="380" height="244" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
+  <circle cx="34" cy="798" r="4" fill="#1A73E8"/>
+  <text x="46" y="803" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">运行日志</text>
+  <text x="34" y="832" font-family="monospace" font-size="12" fill="#3C4043">[i] === 开启：放行当前公网 IP ===</text>
+  <text x="34" y="854" font-family="monospace" font-size="12" fill="#3C4043">[i] 当前公网 IP: x.x.x.x</text>
+  <text x="34" y="876" font-family="monospace" font-size="12" fill="#3C4043">[n] 公网 IP 来源 https://api.ipify.org</text>
+  <text x="34" y="898" font-family="monospace" font-size="12" fill="#3C4043">[n] 轻量规则已新增 x.x.x.x/32 TCP</text>
+  <text x="34" y="920" font-family="monospace" font-size="12" fill="#3C4043">[n] EO 标记规则已追加 DynIPMobile-...</text>
+  <text x="34" y="942" font-family="monospace" font-size="12" fill="#3C4043">[n] ESA 目标规则已放行 Id=...</text>
+  <text x="34" y="964" font-family="monospace" font-size="12" fill="#3C4043">[i] 已放行 x.x.x.x（全部成功）</text>
+  <text x="34" y="992" font-family="sans-serif" font-size="11" fill="#5F6368">出错时自动展开全部细节，便于排障</text>
 
-  <!-- ⑥ 配置备份：页面最后一张卡，默认收起，仅文字可点 -->
-  <rect x="20" y="1122" width="380" height="64" rx="18" fill="#F3F0FF" stroke="#D8CEF5" stroke-width="2"/>
-  <rect x="36" y="1138" width="348" height="32" rx="10" fill="#F3F0FF" stroke="#D8CEF5"/>
-  <text x="50" y="1159" font-family="sans-serif" font-size="14" fill="#7B1FA2" font-weight="bold">▸  配置备份</text>
+  <!-- ⑥ 配置备份：默认收起，由按钮行的「配置备份」按钮展开/收起，无箭头符号 -->
+  <rect x="20" y="1034" width="380" height="48" rx="18" fill="#F3F0FF" stroke="#D8CEF5" stroke-width="2"/>
 </svg>

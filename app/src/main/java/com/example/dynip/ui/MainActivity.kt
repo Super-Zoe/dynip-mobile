@@ -11,9 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Spannable
 import android.text.SpannableString
-import android.text.TextPaint
-import android.text.method.LinkMovementMethod
-import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
@@ -34,7 +31,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var state: RuleState
     private lateinit var engine: Engine
     private lateinit var btnToggle: Button
+    private lateinit var tvIpLabel: TextView
     private lateinit var tvIp: TextView
+    private lateinit var btnBackup: Button
     private lateinit var tvLog: TextView
     private lateinit var cbLh: CheckBox
     private lateinit var cbEo: CheckBox
@@ -60,55 +59,6 @@ class MainActivity : AppCompatActivity() {
     private fun titleLp() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { setMargins(0, 0, 0, dp(6f)) }
-
-    /** 折叠卡片专用文字按钮：外观保持原样，但只有文字本身可点击 */
-    private fun foldText(text: String, fill: String, stroke: String, textColor: String) =
-        TextView(this).apply {
-            this.text = text
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            setTextColor(Color.parseColor(textColor))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10f).toFloat()
-                setColor(Color.parseColor(fill))
-                setStroke(dp(1f), Color.parseColor(stroke))
-            }
-            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
-            minimumHeight = dp(48f)
-            isClickable = false
-            highlightColor = Color.TRANSPARENT
-            movementMethod = LinkMovementMethod.getInstance()
-        }
-
-    /** 仅给文字加点击片段；表单只隐藏不销毁，输入值与校验/提交逻辑不受影响 */
-    private fun bindFold(
-        label: TextView,
-        body: LinearLayout,
-        collapsedText: String,
-        expandedText: String,
-        textColor: String
-    ) {
-        fun render(expanded: Boolean) {
-            val text = if (expanded) "▾  $expandedText" else "▸  $collapsedText"
-            val sp = SpannableString(text)
-            sp.setSpan(object : ClickableSpan() {
-                override fun onClick(widget: View) {
-                    body.visibility = if (body.visibility == View.GONE) View.VISIBLE else View.GONE
-                    render(body.visibility == View.VISIBLE)
-                }
-                override fun updateDrawState(ds: TextPaint) {
-                    ds.color = Color.parseColor(textColor)
-                    ds.isUnderlineText = false
-                }
-            }, 0, sp.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            label.text = sp
-            label.contentDescription = if (expanded) "$expandedText，点击收起" else "$collapsedText，点击展开"
-        }
-        body.visibility = View.GONE
-        render(false)
-    }
 
     /** 字段变更即时落盘：无需保存按钮，保留原有 trim / 默认值规则 */
     private fun afterText(edit: EditText, action: (android.text.Editable?) -> Unit) {
@@ -175,13 +125,27 @@ class MainActivity : AppCompatActivity() {
             background = roundedBg("#F8FAFF", "#D2E3FC")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        ruleCard.addView(dottedTitle("放行参数", "#1A73E8"), titleLp())
+        // IP 标注随「使用自定义 IP」切换：未勾选点标注刷新公网 IP，勾选点标注/IP 刷新当前 IP
+        tvIpLabel = TextView(this).apply {
+            text = if (cfg.useCustomIp) "自定义IP" else "公网IP"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#1A73E8"))
+            gravity = Gravity.CENTER
+            setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
+            isClickable = true
+            setOnClickListener { refreshPublicIp() }
+        }
+        ruleCard.addView(tvIpLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         tvIp = TextView(this).apply {
             text = getString(R.string.hint_ip)
             textSize = 26f
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.parseColor("#1557B0"))
             gravity = Gravity.CENTER
+            isClickable = true
+            setOnClickListener { refreshPublicIp() }
         }
         ruleCard.addView(tvIp, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -212,17 +176,10 @@ class MainActivity : AppCompatActivity() {
         val etCustomIp = inlineField(ruleCard, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
         root.addView(ruleCard, cardLp())
 
-        // ② 临时放行：居中圆形按钮，文字直接显示 ON / OFF
-        val switchCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#F1F3F4", "#E8EAED")
-            setPadding(dp(24f), dp(18f), dp(24f), dp(20f))
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        switchCard.addView(dottedTitle("临时放行", "#1A73E8"), titleLp())
+        // ② 临时放行：去掉独立卡片与标题，仅保留居中圆形按钮，尺寸适当缩小
         btnToggle = Button(this).apply {
             text = "OFF"
-            textSize = 28f
+            textSize = 22f
             typeface = Typeface.DEFAULT_BOLD
             isAllCaps = false
             setTextColor(Color.WHITE)
@@ -230,13 +187,13 @@ class MainActivity : AppCompatActivity() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#9AA0A6"))
-                setStroke(dp(3f), Color.parseColor("#5F6368"))
+                setStroke(dp(2f), Color.parseColor("#5F6368"))
             }
         }
-        switchCard.addView(btnToggle, LinearLayout.LayoutParams(dp(120f), dp(120f)).apply {
-            setMargins(0, dp(6f), 0, 0)
+        root.addView(btnToggle, LinearLayout.LayoutParams(dp(88f), dp(88f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setMargins(0, dp(2f), 0, dp(14f))
         })
-        root.addView(switchCard, cardLp())
 
         // ③ 放行范围：三云勾选垂直排列、统一左对齐
         val cloudCard = LinearLayout(this).apply {
@@ -265,10 +222,10 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
         }
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val btnRefreshIp = actionButton("刷新当前 IP", "#E8F0FE", "#1A73E8", "#1557B0")
         val btnSettings = actionButton(getString(R.string.btn_settings), "#E6F4EA", "#1E8E3E", "#137333")
+        btnBackup = actionButton("配置备份", "#F3E8FD", "#7B1FA2", "#7B1FA2")
         val btnClearLog = actionButton("清空日志", "#FEF7E0", "#F9AB00", "#A8660D")
-        listOf(btnRefreshIp, btnSettings, btnClearLog).forEach { b ->
+        listOf(btnSettings, btnBackup, btnClearLog).forEach { b ->
             btnRow.addView(b, LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
@@ -290,16 +247,16 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(tvLog, wrapLp())
         root.addView(logCard, cardLp())
 
-        // ⑤ 配置备份：默认收起，只留文字入口；展开后保留原有密码框与导出/导入按钮
+        // ⑤ 配置备份：入口已移到按钮行「配置备份」，本卡默认收起，展开后保留密码框与导出/导入
         val backupCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F3F0FF", "#D8CEF5")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        val tvFoldBackup = foldText("", "#F3F0FF", "#D8CEF5", "#7B1FA2")
-        backupCard.addView(tvFoldBackup, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val backupBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val backupBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
         backupBody.addView(dottedTitle("配置备份（密码加密）", "#7B1FA2"), titleLp())
         backupBody.addView(TextView(this).apply {
             text = "备份密码"
@@ -335,7 +292,6 @@ class MainActivity : AppCompatActivity() {
         backupBody.addView(backupRow)
         backupCard.addView(backupBody, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        bindFold(tvFoldBackup, backupBody, "配置备份", "配置备份 · 已展开", "#7B1FA2")
         root.addView(backupCard, cardLp(bottom = 0f))
 
         setContentView(scroll)
@@ -355,10 +311,12 @@ class MainActivity : AppCompatActivity() {
         cbUseCustom.setOnCheckedChangeListener { _, checked ->
             if (checked && !IpFetcher.isValidIPv4(etCustomIp.text.toString().trim())) {
                 cbUseCustom.isChecked = false
+                updateIpLabel()
                 Toast.makeText(this, "请先填写合法的 IPv4 地址", Toast.LENGTH_SHORT).show()
                 return@setOnCheckedChangeListener
             }
             cfg.useCustomIp = checked
+            updateIpLabel()
             refreshPublicIp()
         }
         afterText(etCustomIp) { s ->
@@ -387,7 +345,15 @@ class MainActivity : AppCompatActivity() {
 
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnClearLog.setOnClickListener { L.clear() }
-        btnRefreshIp.setOnClickListener { refreshPublicIp() }
+        // 「配置备份」按钮兼作展开/收起入口；无箭头符号，用底色深浅区分展开态
+        btnBackup.setOnClickListener {
+            val expand = backupBody.visibility == View.GONE
+            backupBody.visibility = if (expand) View.VISIBLE else View.GONE
+            renderBackupButton(expand)
+            btnBackup.contentDescription = if (expand) "配置备份，点击收起" else "配置备份，点击展开"
+            if (expand) scroll.post { scroll.smoothScrollTo(0, backupCard.top) }
+        }
+        renderBackupButton(false)
         btnExport.setOnClickListener { exportLauncher.launch("dynip-backup.txt") }
         btnImport.setOnClickListener { importLauncher.launch(arrayOf("text/plain", "application/octet-stream")) }
 
@@ -400,8 +366,14 @@ class MainActivity : AppCompatActivity() {
         refreshPublicIp()
     }
 
+    /** IP 标注跟随「使用自定义 IP」复选框状态，点击标注/IP 均触发刷新 */
+    private fun updateIpLabel() {
+        tvIpLabel.text = if (cfg.useCustomIp) "自定义IP" else "公网IP"
+    }
+
     /** 自定义开启且 IP 合法时显示手填 IP，否则自动获取公网 IP */
     private fun refreshPublicIp() {
+        updateIpLabel()
         if (cfg.useCustomIp && IpFetcher.isValidIPv4(cfg.customIp)) {
             tvIp.text = cfg.customIp.trim()
             return
@@ -411,7 +383,7 @@ class MainActivity : AppCompatActivity() {
                 try { IpFetcher.fetch() } catch (e: Exception) { null }
             }
             if (ip == null) {
-                tvIp.text = "获取失败，点「刷新当前 IP」重试"
+                tvIp.text = "获取失败，点击「公网IP」重试"
             } else {
                 tvIp.text = ip
                 L.d("界面显示公网 IP: $ip")
@@ -419,12 +391,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** 备份按钮底色随展开态变化，不使用 ▸/▾ 符号 */
+    private fun renderBackupButton(expanded: Boolean) {
+        (btnBackup.background as? GradientDrawable)?.setColor(
+            Color.parseColor(if (expanded) "#DDCFF3" else "#F3E8FD")
+        )
+    }
+
     /** 圆形按钮直接显示当前放行状态 */
     private fun renderToggle(on: Boolean) {
         btnToggle.text = if (on) "ON" else "OFF"
         (btnToggle.background as? GradientDrawable)?.apply {
             setColor(Color.parseColor(if (on) "#1E8E3E" else "#9AA0A6"))
-            setStroke(dp(3f), Color.parseColor(if (on) "#137333" else "#5F6368"))
+            setStroke(dp(2f), Color.parseColor(if (on) "#137333" else "#5F6368"))
         }
         btnToggle.setTextColor(Color.WHITE)
         btnToggle.contentDescription = if (on) "当前已放行，点击关闭" else "当前未放行，点击开启"
