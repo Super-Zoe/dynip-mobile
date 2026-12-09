@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1060" width="420" height="1060" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1080" width="420" height="1080" role="img">
   <title>DynIP Mobile 配置密钥页</title>
   <desc>展示分区浅色卡片、加粗必填项标记，以及轻量防火墙 TCP/UDP 传输协议单选</desc>
-  <rect width="420" height="1060" fill="#F1F3F4"/>
+  <rect width="420" height="1080" fill="#F1F3F4"/>
   <rect x="0" y="0" width="420" height="64" fill="#1A73E8"/>
   <text x="24" y="41" font-family="sans-serif" font-size="20" fill="#FFFFFF" font-weight="bold">配置密钥</text>
 
@@ -67,16 +67,17 @@
   <rect x="40" y="821" width="340" height="24" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
   <text x="50" y="838" font-family="sans-serif" font-size="12" fill="#9AA0A6">填写规则 ID</text>
 
-  <!-- ④ 提示 -->
-  <rect x="20" y="879" width="380" height="100" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
-  <text x="40" y="903" font-family="sans-serif" font-size="12" fill="#5F6368">提示：密钥仅存本机加密存储，输入框内明文显示便于核对。</text>
-  <text x="40" y="923" font-family="sans-serif" font-size="12" fill="#5F6368">带 * 的为必填项；传输协议仅作用于轻量防火墙，默认 TCP。</text>
-  <text x="40" y="943" font-family="sans-serif" font-size="12" fill="#5F6368">EO 规则固定为排他拦截：只放行当前公网 IP。</text>
-  <text x="40" y="963" font-family="sans-serif" font-size="12" fill="#5F6368">ESA 需先控制台手动建 IP 访问规则，再填规则 ID。</text>
+  <!-- ④ 提示（仅保留理解与使用必需的最少信息） -->
+  <rect x="20" y="879" width="380" height="120" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
+  <text x="40" y="903" font-family="sans-serif" font-size="12" fill="#5F6368">带 * 的为必填项。</text>
+  <text x="40" y="925" font-family="sans-serif" font-size="12" fill="#5F6368">EO 开启后只放行当前公网 IP，其余来源会被拦截。</text>
+  <text x="40" y="947" font-family="sans-serif" font-size="12" fill="#5F6368">ESA 需先在控制台手动建 IP 访问规则，再填规则 ID；</text>
+  <text x="40" y="969" font-family="sans-serif" font-size="12" fill="#5F6368">App 只改该规则的 IP。</text>
+  <text x="40" y="991" font-family="sans-serif" font-size="12" fill="#5F6368">ESA 需主账号 AK/SK，不支持 RAM 子账号。</text>
 
   <!-- ⑤ 操作按钮 -->
-  <rect x="20" y="995" width="182" height="46" rx="10" fill="#E8F0FE" stroke="#1A73E8"/>
-  <text x="111" y="1024" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1557B0">保存</text>
-  <rect x="218" y="995" width="182" height="46" rx="10" fill="#F1F3F4" stroke="#DADCE0"/>
-  <text x="309" y="1024" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5F6368">清空全部配置</text>
+  <rect x="20" y="1015" width="182" height="46" rx="10" fill="#E8F0FE" stroke="#1A73E8"/>
+  <text x="111" y="1044" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#1557B0">保存</text>
+  <rect x="218" y="1015" width="182" height="46" rx="10" fill="#F1F3F4" stroke="#DADCE0"/>
+  <text x="309" y="1044" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#5F6368">清空全部配置</text>
 </svg>
