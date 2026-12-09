@@ -13,6 +13,7 @@ import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -61,6 +62,42 @@ class MainActivity : AppCompatActivity() {
     private fun titleLp() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { setMargins(0, 0, 0, dp(6f)) }
+
+    /** 折叠卡片专用按钮：沿用卡片底色，整行可点，文字自带展开状态 */
+    private fun foldButton(text: String, fill: String, stroke: String, textColor: String) =
+        Button(this).apply {
+            this.text = text
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(Color.parseColor(textColor))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10f).toFloat()
+                setColor(Color.parseColor(fill))
+                setStroke(dp(1f), Color.parseColor(stroke))
+            }
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+        }
+
+    /** 点击切换折叠状态；表单只隐藏不销毁，输入值与校验/提交逻辑不受影响 */
+    private fun bindFold(
+        button: Button,
+        body: LinearLayout,
+        collapsedText: String,
+        expandedText: String
+    ) {
+        body.visibility = View.GONE
+        button.text = "▸  $collapsedText"
+        button.contentDescription = "$collapsedText，点击展开"
+        button.setOnClickListener {
+            val expand = body.visibility == View.GONE
+            body.visibility = if (expand) View.VISIBLE else View.GONE
+            button.text = if (expand) "▾  $expandedText" else "▸  $collapsedText"
+            button.contentDescription = if (expand) "$expandedText，点击收起" else "$collapsedText，点击展开"
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -130,23 +167,27 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(ipCard, cardLp())
 
-        // ② 自定义放行参数：开关默认关闭；开启后用手填 IP 放行所有勾选的云
+        // ② 自定义放行参数：默认收起为按钮；展开后保留原有全部表单项与保存逻辑
         val customCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#E6F4F1", "#BFE3D9")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        customCard.addView(dottedTitle("自定义放行参数", "#00897B"), titleLp())
+        val btnFoldCustom = foldButton("", "#E6F4F1", "#BFE3D9", "#00897B")
+        customCard.addView(btnFoldCustom, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val customBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        customBody.addView(dottedTitle("自定义放行参数", "#00897B"), titleLp())
         val cbUseCustom = CheckBox(this).apply {
             text = "使用自定义 IP（开启后按下方参数放行）"
             isChecked = cfg.useCustomIp
             textSize = 14f
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
-        customCard.addView(cbUseCustom, wrapLp())
-        val etCustomIp = inlineField(customCard, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
-        val etCustomPorts = inlineField(customCard, "放行端口（如 22 或 8000,8001）", cfg.customPorts, "22")
-        customCard.addView(TextView(this).apply {
+        customBody.addView(cbUseCustom, wrapLp())
+        val etCustomIp = inlineField(customBody, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
+        val etCustomPorts = inlineField(customBody, "放行端口（如 22 或 8000,8001）", cfg.customPorts, "22")
+        customBody.addView(TextView(this).apply {
             text = "传输协议"
             textSize = 13f
             setTextColor(Color.parseColor("#5F6368"))
@@ -158,11 +199,14 @@ class MainActivity : AppCompatActivity() {
         protoGroup.addView(rbCustomTcp)
         protoGroup.addView(rbCustomUdp)
         protoGroup.check(if (cfg.customProtocol.equals("UDP", ignoreCase = true)) rbCustomUdp.id else rbCustomTcp.id)
-        customCard.addView(protoGroup, wrapLp())
+        customBody.addView(protoGroup, wrapLp())
         val btnSaveCustom = actionButton("保存自定义参数", "#E6F4EA", "#1E8E3E", "#137333")
-        customCard.addView(btnSaveCustom, LinearLayout.LayoutParams(
+        customBody.addView(btnSaveCustom, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, dp(12f), 0, 0) })
+        customCard.addView(customBody, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        bindFold(btnFoldCustom, customBody, "自定义放行参数", "自定义放行参数 · 已展开")
         root.addView(customCard, cardLp())
 
         // ③ 总开关：大字号 + 整卡可点 + 颜色随状态变化
@@ -261,14 +305,18 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(tvLog, wrapLp())
         root.addView(logCard, cardLp())
 
-        // ⑥ 配置备份：作为最后一张卡，随页面正常滚动（不再吸底固定）
+        // ⑥ 配置备份：默认收起为按钮；展开后保留原有密码框与导出/导入按钮
         val backupCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F3F0FF", "#D8CEF5")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        backupCard.addView(dottedTitle("配置备份（密码加密）", "#7B1FA2"), titleLp())
-        backupCard.addView(TextView(this).apply {
+        val btnFoldBackup = foldButton("", "#F3F0FF", "#D8CEF5", "#7B1FA2")
+        backupCard.addView(btnFoldBackup, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val backupBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        backupBody.addView(dottedTitle("配置备份（密码加密）", "#7B1FA2"), titleLp())
+        backupBody.addView(TextView(this).apply {
             text = "备份密码"
             textSize = 14f
             setTextColor(Color.parseColor("#5F6368"))
@@ -287,7 +335,7 @@ class MainActivity : AppCompatActivity() {
             }
             setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
         }
-        backupCard.addView(etBackupPwd, LinearLayout.LayoutParams(
+        backupBody.addView(etBackupPwd, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, 0, 0, dp(10f)) })
 
@@ -299,7 +347,10 @@ class MainActivity : AppCompatActivity() {
         val btnImport = dialogButton("导入配置", "#F1F3F4", "#DADCE0", "#5F6368")
         backupRow.addView(btnExport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         backupRow.addView(btnImport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        backupCard.addView(backupRow)
+        backupBody.addView(backupRow)
+        backupCard.addView(backupBody, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        bindFold(btnFoldBackup, backupBody, "配置备份", "配置备份 · 已展开")
         root.addView(backupCard, cardLp(bottom = 0f))
 
         setContentView(scroll)
