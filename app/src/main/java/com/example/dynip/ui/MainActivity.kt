@@ -33,11 +33,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cfg: SecureConfig
     private lateinit var state: RuleState
     private lateinit var engine: Engine
-    private lateinit var switchCard: LinearLayout
-    private lateinit var switchEnable: Switch
-    private lateinit var tvSwitchHint: TextView
+    private lateinit var btnToggle: Button
     private lateinit var tvIp: TextView
-    private lateinit var tvStatus: TextView
     private lateinit var tvLog: TextView
     private lateinit var cbLh: CheckBox
     private lateinit var cbEo: CheckBox
@@ -46,8 +43,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exportLauncher: androidx.activity.result.ActivityResultLauncher<String>
     private lateinit var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private var busy = false
-    // 程序回写 isChecked 时不能触发业务逻辑，否则 onResume 会误开关规则
-    private var suppressSwitchEvent = false
 
     /** dp 换算：避免裸像素在高密度屏上被压缩，与配置页尺寸一致 */
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
@@ -115,6 +110,15 @@ class MainActivity : AppCompatActivity() {
         render(false)
     }
 
+    /** 字段变更即时落盘：无需保存按钮，保留原有 trim / 默认值规则 */
+    private fun afterText(edit: EditText, action: (android.text.Editable?) -> Unit) {
+        edit.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) = action(s)
+        })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cfg = SecureConfig(this)
@@ -138,7 +142,7 @@ class MainActivity : AppCompatActivity() {
         }
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
 
-        // 卡片内的小输入框（自定义参数用），白底圆角 + 明文
+        // 卡片内的小输入框，白底圆角 + 明文
         fun inlineField(parent: LinearLayout, label: String, initial: String, hint: String): EditText {
             parent.addView(TextView(this).apply {
                 text = label
@@ -165,13 +169,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // ① 公网 IP：进入页面即可看到，单独成卡、最显眼
-        val ipCard = LinearLayout(this).apply {
+        // ① 放行参数：公网 IP + 端口/协议 + 自定义 IP，全 App 仅此一处配置
+        val ruleCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = roundedBg("#E8F0FE", "#D2E3FC")
-            setPadding(dp(24f), dp(18f), dp(24f), dp(18f))
+            background = roundedBg("#F8FAFF", "#D2E3FC")
+            setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        ipCard.addView(dottedTitle("公网 IP", "#1A73E8"), titleLp())
+        ruleCard.addView(dottedTitle("放行参数", "#1A73E8"), titleLp())
         tvIp = TextView(this).apply {
             text = getString(R.string.hint_ip)
             textSize = 26f
@@ -179,17 +183,10 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#1557B0"))
             gravity = Gravity.CENTER
         }
-        ipCard.addView(tvIp, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        root.addView(ipCard, cardLp())
+        ruleCard.addView(tvIp, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, dp(6f)) })
 
-        // ② 放行参数：公网 IP 下方唯一参数卡；端口/协议全 App 只保留这一份
-        val ruleCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#F8FAFF", "#D2E3FC")
-            setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
-        }
-        ruleCard.addView(dottedTitle("放行参数", "#1A73E8"), titleLp())
         val etRulePorts = inlineField(ruleCard, "放行端口（如 22 或 8000,8001）", cfg.lhPorts, "22")
         ruleCard.addView(TextView(this).apply {
             text = "传输协议"
@@ -204,95 +201,54 @@ class MainActivity : AppCompatActivity() {
         ruleProtoGroup.addView(rbRuleUdp)
         ruleProtoGroup.check(if (cfg.lhProtocol.equals("UDP", ignoreCase = true)) rbRuleUdp.id else rbRuleTcp.id)
         ruleCard.addView(ruleProtoGroup, wrapLp())
-        val btnSaveRule = actionButton("保存放行参数", "#E8F0FE", "#1A73E8", "#1557B0")
-        ruleCard.addView(btnSaveRule, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, dp(12f), 0, 0) })
 
-        // 自定义放行参数：并入本卡作为浅绿子区，默认收起只留文字入口；端口/协议复用上方字段
-        val customSection = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#E6F4F1", "#BFE3D9")
-            setPadding(dp(14f), dp(10f), dp(14f), dp(14f))
-        }
-        ruleCard.addView(customSection, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, dp(14f), 0, 0) })
-        val tvFoldCustom = foldText("", "#E6F4F1", "#BFE3D9", "#00897B")
-        customSection.addView(tvFoldCustom, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        val customBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val cbUseCustom = CheckBox(this).apply {
-            text = "使用自定义 IP（开启后按上方放行参数放行）"
+            text = "使用自定义 IP"
             isChecked = cfg.useCustomIp
             textSize = 14f
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
-        customBody.addView(cbUseCustom, wrapLp(8f))
-        val etCustomIp = inlineField(customBody, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
-        val btnSaveCustom = actionButton("保存自定义参数", "#E6F4EA", "#1E8E3E", "#137333")
-        customBody.addView(btnSaveCustom, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { setMargins(0, dp(12f), 0, 0) })
-        customSection.addView(customBody, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        bindFold(tvFoldCustom, customBody, "自定义放行参数", "自定义放行参数 · 已展开", "#00897B")
+        ruleCard.addView(cbUseCustom, wrapLp(10f))
+        val etCustomIp = inlineField(ruleCard, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
         root.addView(ruleCard, cardLp())
 
-        // ④ 总开关：大字号 + 整卡可点 + 颜色随状态变化
-        switchCard = LinearLayout(this).apply {
+        // ② 临时放行：居中圆形按钮，文字直接显示 ON / OFF
+        val switchCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F1F3F4", "#E8EAED")
-            setPadding(dp(24f), dp(18f), dp(24f), dp(18f))
-            isClickable = true
+            setPadding(dp(24f), dp(18f), dp(24f), dp(20f))
+            gravity = Gravity.CENTER_HORIZONTAL
         }
         switchCard.addView(dottedTitle("临时放行", "#1A73E8"), titleLp())
-        val switchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        switchEnable = Switch(this).apply {
-            text = getString(R.string.switch_enable)
-            textSize = 20f
+        btnToggle = Button(this).apply {
+            text = "OFF"
+            textSize = 28f
             typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 0)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#9AA0A6"))
+                setStroke(dp(3f), Color.parseColor("#5F6368"))
+            }
         }
-        switchRow.addView(switchEnable, LinearLayout.LayoutParams(0,
-            LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        tvSwitchHint = TextView(this).apply {
-            text = "已关闭"
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#5F6368"))
-        }
-        switchRow.addView(tvSwitchHint, wrapLp())
-        switchCard.addView(switchRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        switchCard.addView(btnToggle, LinearLayout.LayoutParams(dp(120f), dp(120f)).apply {
+            setMargins(0, dp(6f), 0, 0)
+        })
         root.addView(switchCard, cardLp())
 
-        val statusCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = roundedBg("#F6FBF8", "#CEE8D9")
-            setPadding(dp(16f), dp(12f), dp(16f), dp(12f))
-        }
-        statusCard.addView(dottedTitle("放行状态", "#1E8E3E"), titleLp())
-        tvStatus = TextView(this).apply {
-            text = "读取中…"
-            textSize = 15f
-            setTextColor(Color.parseColor("#202124"))
-        }
-        statusCard.addView(tvStatus, wrapLp())
-        root.addView(statusCard, cardLp())
-
-        // ⑤ 三云勾选：垂直排列、统一左对齐
+        // ③ 放行范围：三云勾选垂直排列、统一左对齐
         val cloudCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#FFF9F2", "#F5DCC3")
             setPadding(dp(16f), dp(8f), dp(16f), dp(12f))
         }
-        cloudCard.addView(dottedTitle("要管理的云", "#F9AB00"), titleLp())
+        cloudCard.addView(dottedTitle("放行范围", "#F9AB00"), titleLp())
         cbLh = CheckBox(this).apply {
             text = "腾讯云轻量防火墙"; isChecked = true; textSize = 17f; setPadding(dp(8f), dp(8f), 0, dp(8f))
         }
         // EO 免费版基础访问管控不支持「放行」，App 改用排他拦截（not(... in...) + Deny）
-        // 实现只放行当前 IP；会拦截其他来源访问，故 EO 默认不勾选，按需开启。
-        // ESA 默认勾选。
         cbEo = CheckBox(this).apply {
             text = "腾讯云EdgeOne"; isChecked = false; textSize = 17f; setPadding(dp(8f), dp(8f), 0, dp(8f))
         }
@@ -302,13 +258,12 @@ class MainActivity : AppCompatActivity() {
         listOf(cbLh, cbEo, cbEsa).forEach { cloudCard.addView(it, wrapLp()) }
         root.addView(cloudCard, cardLp())
 
-        // ⑥ 操作按钮：三色区分，整块成卡并带标题
+        // ④ 操作按钮：三色区分，整块成卡，不加标题文字
         val btnCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F1F3F4", "#E8EAED")
-            setPadding(dp(12f), dp(8f), dp(12f), dp(12f))
+            setPadding(dp(12f), dp(12f), dp(12f), dp(12f))
         }
-        btnCard.addView(dottedTitle("快捷操作", "#5F6368"), titleLp())
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val btnRefreshIp = actionButton("刷新当前 IP", "#E8F0FE", "#1A73E8", "#1557B0")
         val btnSettings = actionButton(getString(R.string.btn_settings), "#E6F4EA", "#1E8E3E", "#137333")
@@ -335,7 +290,7 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(tvLog, wrapLp())
         root.addView(logCard, cardLp())
 
-        // ⑦ 配置备份：默认收起，只留文字入口；展开后保留原有密码框与导出/导入按钮
+        // ⑤ 配置备份：默认收起，只留文字入口；展开后保留原有密码框与导出/导入按钮
         val backupCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F3F0FF", "#D8CEF5")
@@ -387,14 +342,16 @@ class MainActivity : AppCompatActivity() {
 
         L.onRender { text -> runOnUiThread { tvLog.text = text } }
 
-        // 放行参数：端口/协议独立保存，全 App 共用 cfg.lhPorts / cfg.lhProtocol
-        btnSaveRule.setOnClickListener {
-            cfg.lhPorts = etRulePorts.text.toString().trim().ifBlank { "22" }
-            cfg.lhProtocol = if (rbRuleUdp.isChecked) "UDP" else "TCP"
-            Toast.makeText(this, "已保存放行参数", Toast.LENGTH_SHORT).show()
+        // 放行参数即时落盘：端口 trim/默认 22，协议 TCP/UDP
+        afterText(etRulePorts) { s ->
+            val value = s?.toString()?.trim().orEmpty()
+            cfg.lhPorts = value.ifBlank { "22" }
+        }
+        ruleProtoGroup.setOnCheckedChangeListener { _, id ->
+            cfg.lhProtocol = if (id == rbRuleUdp.id) "UDP" else "TCP"
         }
 
-        // 自定义参数：只负责开关与 IP，端口/协议复用上方「放行参数」
+        // 自定义 IP：开启时校验 IPv4；输入合法即落盘并刷新显示
         cbUseCustom.setOnCheckedChangeListener { _, checked ->
             if (checked && !IpFetcher.isValidIPv4(etCustomIp.text.toString().trim())) {
                 cbUseCustom.isChecked = false
@@ -404,48 +361,35 @@ class MainActivity : AppCompatActivity() {
             cfg.useCustomIp = checked
             refreshPublicIp()
         }
-        btnSaveCustom.setOnClickListener {
-            val use = cbUseCustom.isChecked
-            val ip = etCustomIp.text.toString().trim()
-            if (use && !IpFetcher.isValidIPv4(ip)) {
-                Toast.makeText(this, "请输入合法 IPv4 地址", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+        afterText(etCustomIp) { s ->
+            val ip = s?.toString()?.trim().orEmpty()
+            if (IpFetcher.isValidIPv4(ip)) {
+                cfg.customIp = ip
+                if (cfg.useCustomIp) refreshPublicIp()
             }
-            cfg.useCustomIp = use
-            cfg.customIp = ip
-            refreshPublicIp()
-            Toast.makeText(this, "已保存自定义参数", Toast.LENGTH_SHORT).show()
         }
 
-        switchCard.setOnClickListener { switchEnable.toggle() }
+        btnToggle.setOnClickListener {
+            if (busy) return@setOnClickListener
+            val turnOn = !state.load().enabled
+            lifecycleScope.launch {
+                busy = true
+                btnToggle.isEnabled = false
+                val r = if (turnOn) engine.enable(cbLh.isChecked, cbEo.isChecked, cbEsa.isChecked) else engine.disable()
+                Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_LONG).show()
+                refreshPublicIp()
+                refreshStatus()
+                renderToggle(r.ok)
+                busy = false
+                btnToggle.isEnabled = true
+            }
+        }
+
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnClearLog.setOnClickListener { L.clear() }
         btnRefreshIp.setOnClickListener { refreshPublicIp() }
         btnExport.setOnClickListener { exportLauncher.launch("dynip-backup.txt") }
         btnImport.setOnClickListener { importLauncher.launch(arrayOf("text/plain", "application/octet-stream")) }
-
-        switchEnable.setOnCheckedChangeListener { _, checked ->
-            if (busy || suppressSwitchEvent) return@setOnCheckedChangeListener
-            if (checked) {
-                lifecycleScope.launch {
-                    busy = true; switchEnable.isEnabled = false
-                    val r = engine.enable(cbLh.isChecked, cbEo.isChecked, cbEsa.isChecked)
-                    Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_LONG).show()
-                    refreshPublicIp()
-                    refreshStatus()
-                    setSwitchSilently(r.ok)
-                    busy = false; switchEnable.isEnabled = true
-                }
-            } else {
-                lifecycleScope.launch {
-                    busy = true; switchEnable.isEnabled = false
-                    val r = engine.disable()
-                    Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_LONG).show()
-                    refreshStatus()
-                    busy = false; switchEnable.isEnabled = true
-                }
-            }
-        }
 
         requestNotificationPermission()
     }
@@ -475,21 +419,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setSwitchSilently(checked: Boolean) {
-        suppressSwitchEvent = true
-        switchEnable.isChecked = checked
-        suppressSwitchEvent = false
+    /** 圆形按钮直接显示当前放行状态 */
+    private fun renderToggle(on: Boolean) {
+        btnToggle.text = if (on) "ON" else "OFF"
+        (btnToggle.background as? GradientDrawable)?.apply {
+            setColor(Color.parseColor(if (on) "#1E8E3E" else "#9AA0A6"))
+            setStroke(dp(3f), Color.parseColor(if (on) "#137333" else "#5F6368"))
+        }
+        btnToggle.setTextColor(Color.WHITE)
+        btnToggle.contentDescription = if (on) "当前已放行，点击关闭" else "当前未放行，点击开启"
     }
 
     private fun refreshStatus() {
-        val s = state.load()
-        setSwitchSilently(s.enabled)
-        tvSwitchHint.text = if (s.enabled) "已开启" else "已关闭"
-        val onColor = if (s.enabled) "#1E8E3E" else "#5F6368"
-        tvSwitchHint.setTextColor(Color.parseColor(onColor))
-        (switchCard.background as? GradientDrawable)?.setColor(
-            Color.parseColor(if (s.enabled) "#E6F4EA" else "#F1F3F4"))
-        tvStatus.text = if (s.enabled) "已放行 ${s.ip}" else "未启用"
+        renderToggle(state.load().enabled)
     }
 
     private fun roundedBg(fill: String, stroke: String? = null) = GradientDrawable().apply {
