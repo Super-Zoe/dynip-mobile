@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -61,6 +62,21 @@ class MainActivity : AppCompatActivity() {
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { setMargins(0, 0, 0, dp(6f)) }
 
+    /** 表单标签：字段名称加粗深色，括号内示例提示不加粗灰色（IP 地址等字段同样规则） */
+    private fun fieldLabel(full: String): SpannableString {
+        val sp = SpannableString(full)
+        val cut = full.indexOf('（')
+        if (cut > 0) {
+            sp.setSpan(StyleSpan(Typeface.BOLD), 0, cut, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(ForegroundColorSpan(Color.parseColor("#202124")), 0, cut, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(ForegroundColorSpan(Color.parseColor("#9AA0A6")), cut, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        } else {
+            sp.setSpan(StyleSpan(Typeface.BOLD), 0, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(ForegroundColorSpan(Color.parseColor("#202124")), 0, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return sp
+    }
+
     /** 字段变更即时落盘：无需保存按钮，保留原有 trim / 默认值规则 */
     private fun afterText(edit: EditText, action: (android.text.Editable?) -> Unit) {
         edit.addTextChangedListener(object : android.text.TextWatcher {
@@ -96,9 +112,8 @@ class MainActivity : AppCompatActivity() {
         // 卡片内的小输入框，白底圆角 + 明文
         fun inlineField(parent: LinearLayout, label: String, initial: String, hint: String): EditText {
             parent.addView(TextView(this).apply {
-                text = label
+                text = fieldLabel(label)
                 textSize = 13f
-                setTextColor(Color.parseColor("#5F6368"))
                 setPadding(0, dp(10f), 0, dp(4f))
             }, wrapLp())
             return EditText(this).apply {
@@ -154,9 +169,8 @@ class MainActivity : AppCompatActivity() {
 
         val etRulePorts = inlineField(ruleCard, "放行端口（如 22 或 8000,8001）", cfg.lhPorts, "22")
         ruleCard.addView(TextView(this).apply {
-            text = "传输协议"
+            text = fieldLabel("传输协议")
             textSize = 13f
-            setTextColor(Color.parseColor("#5F6368"))
             setPadding(0, dp(10f), 0, dp(4f))
         }, wrapLp())
         val ruleProtoGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
@@ -177,26 +191,7 @@ class MainActivity : AppCompatActivity() {
         val etCustomIp = inlineField(ruleCard, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
         root.addView(ruleCard, cardLp())
 
-        // ② 临时放行：去掉独立卡片与标题，仅保留居中圆形按钮，尺寸适当缩小
-        btnToggle = Button(this).apply {
-            text = "OFF"
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setPadding(0, 0, 0, 0)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#9AA0A6"))
-                setStroke(dp(2f), Color.parseColor("#5F6368"))
-            }
-        }
-        root.addView(btnToggle, LinearLayout.LayoutParams(dp(88f), dp(88f)).apply {
-            gravity = Gravity.CENTER_HORIZONTAL
-            setMargins(0, dp(2f), 0, dp(14f))
-        })
-
-        // ③ 放行范围：三云勾选垂直排列、统一左对齐
+        // ② 放行范围：三云勾选垂直排列、统一左对齐
         val cloudCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#FFF9F2", "#F5DCC3")
@@ -215,6 +210,25 @@ class MainActivity : AppCompatActivity() {
         }
         listOf(cbLh, cbEo, cbEsa).forEach { cloudCard.addView(it, wrapLp()) }
         root.addView(cloudCard, cardLp())
+
+        // ③ 临时放行：居中圆形按钮，位于放行范围卡下方；状态/点击逻辑与样式不变
+        btnToggle = Button(this).apply {
+            text = "OFF"
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, 0, 0)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#9AA0A6"))
+                setStroke(dp(2f), Color.parseColor("#5F6368"))
+            }
+        }
+        root.addView(btnToggle, LinearLayout.LayoutParams(dp(88f), dp(88f)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setMargins(0, dp(2f), 0, dp(14f))
+        })
 
         // ④ 操作按钮：三色区分，整块成卡，不加标题文字
         val btnCard = LinearLayout(this).apply {
