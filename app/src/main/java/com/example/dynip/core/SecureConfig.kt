@@ -24,6 +24,24 @@ class SecureConfig(context: Context) {
         )
     }
 
+    init {
+        migrateLegacyCustomRuleFields()
+    }
+
+    /** 兼容 2.4 及以前：旧「自定义端口/协议」并入主页「放行参数」，随后删除旧键 */
+    private fun migrateLegacyCustomRuleFields() {
+        val oldPorts = prefs.getString(K_CUSTOM_PORTS, "") ?: ""
+        val oldProtocol = prefs.getString(K_CUSTOM_PROTOCOL, "") ?: ""
+        if (oldPorts.isNotBlank() || oldProtocol.isNotBlank()) {
+            val edit = prefs.edit()
+            if (useCustomIp) {
+                if (oldPorts.isNotBlank()) edit.putString(K_LH_PORTS, oldPorts)
+                if (oldProtocol.isNotBlank()) edit.putString(K_LH_PROTOCOL, oldProtocol)
+            }
+            edit.remove(K_CUSTOM_PORTS).remove(K_CUSTOM_PROTOCOL).apply()
+        }
+    }
+
     // 腾讯云
     var tcSecretId: String
         get() = prefs.getString(K_TC_ID, "") ?: ""
@@ -60,21 +78,13 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_CUSTOM_IP, "") ?: ""
         set(v) = prefs.edit().putString(K_CUSTOM_IP, v).apply()
 
-    var customPorts: String
-        get() = prefs.getString(K_CUSTOM_PORTS, "22") ?: "22"
-        set(v) = prefs.edit().putString(K_CUSTOM_PORTS, v).apply()
-
-    var customProtocol: String
-        get() = prefs.getString(K_CUSTOM_PROTOCOL, "TCP") ?: "TCP"
-        set(v) = prefs.edit().putString(K_CUSTOM_PROTOCOL, v).apply()
-
-    /** 实际用于轻量规则的端口：自定义开启时用自定义值，否则用配置页的值 */
+    /** 实际用于轻量规则的端口：统一来自主页「放行参数」卡 */
     val effectivePorts: String
-        get() = if (useCustomIp) customPorts.trim().ifBlank { "22" } else lhPorts
+        get() = lhPorts.trim().ifBlank { "22" }
 
-    /** 实际用于轻量规则的协议：自定义开启时用自定义值，否则用配置页的值 */
+    /** 实际用于轻量规则的协议：统一来自主页「放行参数」卡 */
     val effectiveProtocol: String
-        get() = if (useCustomIp) customProtocol.trim().ifBlank { "TCP" } else lhProtocol
+        get() = lhProtocol.trim().ifBlank { "TCP" }
 
     var eoZoneId: String
         get() = prefs.getString(K_EO_ZONE, "") ?: ""
@@ -141,6 +151,8 @@ class SecureConfig(context: Context) {
         }
         if (count == 0) return -1
         edit.commit()
+        // 导入旧备份时也能把自定义端口/协议并入主页「放行参数」
+        migrateLegacyCustomRuleFields()
         return count
     }
 
@@ -162,7 +174,7 @@ class SecureConfig(context: Context) {
         private const val K_ALI_REGION = "ali_region"
         private const val K_ESA_RULE = "esa_rule_id"
 
-        /** 备份白名单：与上面所有 K_* 一一对应，新增字段时同步加这里 */
+        /** 备份白名单：保留旧自定义端口/协议键以兼容还原，导入后会立即迁移并清除 */
         private val ALL_KEYS = listOf(
             K_TC_ID, K_TC_KEY, K_TC_REGION, K_LH_INSTANCE, K_LH_PORTS, K_LH_PROTOCOL,
             K_USE_CUSTOM_IP, K_CUSTOM_IP, K_CUSTOM_PORTS, K_CUSTOM_PROTOCOL,

@@ -11,6 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.text.Spannable
 import android.text.SpannableString
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
@@ -63,13 +66,12 @@ class MainActivity : AppCompatActivity() {
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     ).apply { setMargins(0, 0, 0, dp(6f)) }
 
-    /** 折叠卡片专用按钮：沿用卡片底色，整行可点，文字自带展开状态 */
-    private fun foldButton(text: String, fill: String, stroke: String, textColor: String) =
-        Button(this).apply {
+    /** 折叠卡片专用文字按钮：外观保持原样，但只有文字本身可点击 */
+    private fun foldText(text: String, fill: String, stroke: String, textColor: String) =
+        TextView(this).apply {
             this.text = text
             textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
-            isAllCaps = false
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             setTextColor(Color.parseColor(textColor))
             background = GradientDrawable().apply {
@@ -79,24 +81,38 @@ class MainActivity : AppCompatActivity() {
                 setStroke(dp(1f), Color.parseColor(stroke))
             }
             setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            minimumHeight = dp(48f)
+            isClickable = false
+            highlightColor = Color.TRANSPARENT
+            movementMethod = LinkMovementMethod.getInstance()
         }
 
-    /** 点击切换折叠状态；表单只隐藏不销毁，输入值与校验/提交逻辑不受影响 */
+    /** 仅给文字加点击片段；表单只隐藏不销毁，输入值与校验/提交逻辑不受影响 */
     private fun bindFold(
-        button: Button,
+        label: TextView,
         body: LinearLayout,
         collapsedText: String,
-        expandedText: String
+        expandedText: String,
+        textColor: String
     ) {
-        body.visibility = View.GONE
-        button.text = "▸  $collapsedText"
-        button.contentDescription = "$collapsedText，点击展开"
-        button.setOnClickListener {
-            val expand = body.visibility == View.GONE
-            body.visibility = if (expand) View.VISIBLE else View.GONE
-            button.text = if (expand) "▾  $expandedText" else "▸  $collapsedText"
-            button.contentDescription = if (expand) "$expandedText，点击收起" else "$collapsedText，点击展开"
+        fun render(expanded: Boolean) {
+            val text = if (expanded) "▾  $expandedText" else "▸  $collapsedText"
+            val sp = SpannableString(text)
+            sp.setSpan(object : ClickableSpan() {
+                override fun onClick(widget: View) {
+                    body.visibility = if (body.visibility == View.GONE) View.VISIBLE else View.GONE
+                    render(body.visibility == View.VISIBLE)
+                }
+                override fun updateDrawState(ds: TextPaint) {
+                    ds.color = Color.parseColor(textColor)
+                    ds.isUnderlineText = false
+                }
+            }, 0, sp.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+            label.text = sp
+            label.contentDescription = if (expanded) "$expandedText，点击收起" else "$collapsedText，点击展开"
         }
+        body.visibility = View.GONE
+        render(false)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -167,49 +183,62 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(ipCard, cardLp())
 
-        // ② 自定义放行参数：默认收起为按钮；展开后保留原有全部表单项与保存逻辑
+        // ② 放行参数：从配置页移入主页，位于公网 IP 下方；端口/协议全 App 只保留这一份
+        val ruleCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#F8FAFF", "#D2E3FC")
+            setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
+        }
+        ruleCard.addView(dottedTitle("放行参数", "#1A73E8"), titleLp())
+        val etRulePorts = inlineField(ruleCard, "放行端口（如 22 或 8000,8001）", cfg.lhPorts, "22")
+        ruleCard.addView(TextView(this).apply {
+            text = "传输协议"
+            textSize = 13f
+            setTextColor(Color.parseColor("#5F6368"))
+            setPadding(0, dp(10f), 0, dp(4f))
+        }, wrapLp())
+        val ruleProtoGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        val rbRuleTcp = RadioButton(this).apply { text = "TCP"; textSize = 14f }
+        val rbRuleUdp = RadioButton(this).apply { text = "UDP"; textSize = 14f }
+        ruleProtoGroup.addView(rbRuleTcp)
+        ruleProtoGroup.addView(rbRuleUdp)
+        ruleProtoGroup.check(if (cfg.lhProtocol.equals("UDP", ignoreCase = true)) rbRuleUdp.id else rbRuleTcp.id)
+        ruleCard.addView(ruleProtoGroup, wrapLp())
+        val btnSaveRule = actionButton("保存放行参数", "#E8F0FE", "#1A73E8", "#1557B0")
+        ruleCard.addView(btnSaveRule, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(12f), 0, 0) })
+        root.addView(ruleCard, cardLp())
+
+        // ③ 自定义放行参数：默认收起，只留文字入口；端口/协议复用上方「放行参数」
         val customCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#E6F4F1", "#BFE3D9")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        val btnFoldCustom = foldButton("", "#E6F4F1", "#BFE3D9", "#00897B")
-        customCard.addView(btnFoldCustom, LinearLayout.LayoutParams(
+        val tvFoldCustom = foldText("", "#E6F4F1", "#BFE3D9", "#00897B")
+        customCard.addView(tvFoldCustom, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val customBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         customBody.addView(dottedTitle("自定义放行参数", "#00897B"), titleLp())
         val cbUseCustom = CheckBox(this).apply {
-            text = "使用自定义 IP（开启后按下方参数放行）"
+            text = "使用自定义 IP（开启后按上方放行参数放行）"
             isChecked = cfg.useCustomIp
             textSize = 14f
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
         customBody.addView(cbUseCustom, wrapLp())
         val etCustomIp = inlineField(customBody, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
-        val etCustomPorts = inlineField(customBody, "放行端口（如 22 或 8000,8001）", cfg.customPorts, "22")
-        customBody.addView(TextView(this).apply {
-            text = "传输协议"
-            textSize = 13f
-            setTextColor(Color.parseColor("#5F6368"))
-            setPadding(0, dp(10f), 0, dp(4f))
-        }, wrapLp())
-        val protoGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val rbCustomTcp = RadioButton(this).apply { text = "TCP"; textSize = 14f }
-        val rbCustomUdp = RadioButton(this).apply { text = "UDP"; textSize = 14f }
-        protoGroup.addView(rbCustomTcp)
-        protoGroup.addView(rbCustomUdp)
-        protoGroup.check(if (cfg.customProtocol.equals("UDP", ignoreCase = true)) rbCustomUdp.id else rbCustomTcp.id)
-        customBody.addView(protoGroup, wrapLp())
         val btnSaveCustom = actionButton("保存自定义参数", "#E6F4EA", "#1E8E3E", "#137333")
         customBody.addView(btnSaveCustom, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, dp(12f), 0, 0) })
         customCard.addView(customBody, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        bindFold(btnFoldCustom, customBody, "自定义放行参数", "自定义放行参数 · 已展开")
+        bindFold(tvFoldCustom, customBody, "自定义放行参数", "自定义放行参数 · 已展开", "#00897B")
         root.addView(customCard, cardLp())
 
-        // ③ 总开关：大字号 + 整卡可点 + 颜色随状态变化
+        // ④ 总开关：大字号 + 整卡可点 + 颜色随状态变化
         switchCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F1F3F4", "#E8EAED")
@@ -250,7 +279,7 @@ class MainActivity : AppCompatActivity() {
         statusCard.addView(tvStatus, wrapLp())
         root.addView(statusCard, cardLp())
 
-        // ④ 三云勾选：垂直排列、统一左对齐
+        // ⑤ 三云勾选：垂直排列、统一左对齐
         val cloudCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#FFF9F2", "#F5DCC3")
@@ -272,7 +301,7 @@ class MainActivity : AppCompatActivity() {
         listOf(cbLh, cbEo, cbEsa).forEach { cloudCard.addView(it, wrapLp()) }
         root.addView(cloudCard, cardLp())
 
-        // ⑤ 操作按钮：三色区分，整块成卡并带标题
+        // ⑥ 操作按钮：三色区分，整块成卡并带标题
         val btnCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F1F3F4", "#E8EAED")
@@ -305,14 +334,14 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(tvLog, wrapLp())
         root.addView(logCard, cardLp())
 
-        // ⑥ 配置备份：默认收起为按钮；展开后保留原有密码框与导出/导入按钮
+        // ⑦ 配置备份：默认收起，只留文字入口；展开后保留原有密码框与导出/导入按钮
         val backupCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F3F0FF", "#D8CEF5")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
         }
-        val btnFoldBackup = foldButton("", "#F3F0FF", "#D8CEF5", "#7B1FA2")
-        backupCard.addView(btnFoldBackup, LinearLayout.LayoutParams(
+        val tvFoldBackup = foldText("", "#F3F0FF", "#D8CEF5", "#7B1FA2")
+        backupCard.addView(tvFoldBackup, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val backupBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         backupBody.addView(dottedTitle("配置备份（密码加密）", "#7B1FA2"), titleLp())
@@ -350,14 +379,21 @@ class MainActivity : AppCompatActivity() {
         backupBody.addView(backupRow)
         backupCard.addView(backupBody, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        bindFold(btnFoldBackup, backupBody, "配置备份", "配置备份 · 已展开")
+        bindFold(tvFoldBackup, backupBody, "配置备份", "配置备份 · 已展开", "#7B1FA2")
         root.addView(backupCard, cardLp(bottom = 0f))
 
         setContentView(scroll)
 
         L.onRender { text -> runOnUiThread { tvLog.text = text } }
 
-        // 自定义参数：开关即时记录，保存按钮落盘全部字段
+        // 放行参数：端口/协议独立保存，全 App 共用 cfg.lhPorts / cfg.lhProtocol
+        btnSaveRule.setOnClickListener {
+            cfg.lhPorts = etRulePorts.text.toString().trim().ifBlank { "22" }
+            cfg.lhProtocol = if (rbRuleUdp.isChecked) "UDP" else "TCP"
+            Toast.makeText(this, "已保存放行参数", Toast.LENGTH_SHORT).show()
+        }
+
+        // 自定义参数：只负责开关与 IP，端口/协议复用上方「放行参数」
         cbUseCustom.setOnCheckedChangeListener { _, checked ->
             if (checked && !IpFetcher.isValidIPv4(etCustomIp.text.toString().trim())) {
                 cbUseCustom.isChecked = false
@@ -376,8 +412,6 @@ class MainActivity : AppCompatActivity() {
             }
             cfg.useCustomIp = use
             cfg.customIp = ip
-            cfg.customPorts = etCustomPorts.text.toString().trim().ifBlank { "22" }
-            cfg.customProtocol = if (rbCustomUdp.isChecked) "UDP" else "TCP"
             refreshPublicIp()
             Toast.makeText(this, "已保存自定义参数", Toast.LENGTH_SHORT).show()
         }

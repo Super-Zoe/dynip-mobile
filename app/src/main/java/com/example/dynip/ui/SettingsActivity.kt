@@ -59,11 +59,11 @@ class SettingsActivity : AppCompatActivity() {
             })
         }
 
-        // 字段：白底圆角输入框 + 标签。required=true 时标签加粗并带 * 标记。
-        // 明文显示、trim/默认值/保存逻辑均与改动前一致。
+        // 字段：白底圆角输入框 + 标签。required=true 时标签加粗，不再附加 * 标记。
+        // 明文显示、trim/默认值/保存逻辑均与改动前一致；必填项统一排在卡片前部。
         fun field(parent: LinearLayout, label: String, initial: String, required: Boolean = false): EditText {
             parent.addView(TextView(this).apply {
-                this.text = if (required) "$label *" else label
+                this.text = label
                 textSize = 14f
                 if (required) {
                     typeface = Typeface.DEFAULT_BOLD
@@ -110,24 +110,9 @@ class SettingsActivity : AppCompatActivity() {
         sectionTitle(tcCard, "腾讯云 · 轻量防火墙", "#1A73E8")
         val etTcId = field(tcCard, "腾讯云 SecretId", cfg.tcSecretId, true)
         val etTcKey = field(tcCard, "腾讯云 SecretKey", cfg.tcSecretKey, true)
-        val etRegion = field(tcCard, "腾讯云 Region（默认 ap-guangzhou）", cfg.tcRegion)
         val etLhInst = field(tcCard, "轻量实例 ID（lhins-xxx）", cfg.lhInstanceId, true)
-        val etLhPorts = field(tcCard, "轻量放行端口（如 22 或 8000,8001）", cfg.lhPorts)
-
-        tcCard.addView(TextView(this).apply {
-            text = "传输协议"
-            textSize = 14f
-            setTextColor(Color.parseColor("#5F6368"))
-            setPadding(0, dp(2f), 0, dp(4f))
-        })
-        val isUdpInitial = cfg.lhProtocol.equals("UDP", ignoreCase = true)
-        val protoGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val rbTcp = RadioButton(this).apply { text = "TCP"; textSize = 14f }
-        val rbUdp = RadioButton(this).apply { text = "UDP"; textSize = 14f }
-        protoGroup.addView(rbTcp)
-        protoGroup.addView(rbUdp)
-        protoGroup.check(if (isUdpInitial) rbUdp.id else rbTcp.id)
-        tcCard.addView(protoGroup)
+        val etRegion = field(tcCard, "腾讯云 Region（默认 ap-guangzhou）", cfg.tcRegion)
+        // 放行端口/传输协议已移至主页「放行参数」卡，本页不再重复
         root.addView(tcCard, cardLp())
 
         // ── ② EdgeOne ──
@@ -142,8 +127,8 @@ class SettingsActivity : AppCompatActivity() {
         val etAliAk = field(esaCard, "阿里云 AccessKey ID", cfg.aliAk, true)
         val etAliSk = field(esaCard, "阿里云 AccessKey Secret", cfg.aliSk, true)
         val etAliSite = field(esaCard, "阿里云 ESA SiteId", cfg.aliSiteId, true)
-        val etAliRegion = field(esaCard, "阿里云 Region（默认 cn-hangzhou）", cfg.aliRegion)
         val etEsaRule = field(esaCard, "ESA 规则 ID（控制台手动建的 IP 访问规则）", cfg.esaRuleId, true)
+        val etAliRegion = field(esaCard, "阿里云 Region（默认 cn-hangzhou）", cfg.aliRegion)
         root.addView(esaCard, cardLp())
 
         // ── ④ 操作按钮 ──
@@ -162,8 +147,6 @@ class SettingsActivity : AppCompatActivity() {
             cfg.tcSecretKey = etTcKey.text.toString().trim()
             cfg.tcRegion = etRegion.text.toString().trim().ifBlank { "ap-guangzhou" }
             cfg.lhInstanceId = etLhInst.text.toString().trim()
-            cfg.lhPorts = etLhPorts.text.toString().trim().ifBlank { "22" }
-            cfg.lhProtocol = if (rbUdp.isChecked) "UDP" else "TCP"
             cfg.eoZoneId = etEoZone.text.toString().trim()
             cfg.aliAk = etAliAk.text.toString().trim()
             cfg.aliSk = etAliSk.text.toString().trim()
