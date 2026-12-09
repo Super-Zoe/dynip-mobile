@@ -50,6 +50,32 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_LH_PROTOCOL, "TCP") ?: "TCP"
         set(v) = prefs.edit().putString(K_LH_PROTOCOL, v).apply()
 
+    // ── 自定义放行参数（主页卡片填写，开关默认关闭）──
+    // 开关用 "1"/"0" 字符串存，保证与备份白名单的 String 读写兼容
+    var useCustomIp: Boolean
+        get() = prefs.getString(K_USE_CUSTOM_IP, "0") == "1"
+        set(v) = prefs.edit().putString(K_USE_CUSTOM_IP, if (v) "1" else "0").apply()
+
+    var customIp: String
+        get() = prefs.getString(K_CUSTOM_IP, "") ?: ""
+        set(v) = prefs.edit().putString(K_CUSTOM_IP, v).apply()
+
+    var customPorts: String
+        get() = prefs.getString(K_CUSTOM_PORTS, "22") ?: "22"
+        set(v) = prefs.edit().putString(K_CUSTOM_PORTS, v).apply()
+
+    var customProtocol: String
+        get() = prefs.getString(K_CUSTOM_PROTOCOL, "TCP") ?: "TCP"
+        set(v) = prefs.edit().putString(K_CUSTOM_PROTOCOL, v).apply()
+
+    /** 实际用于轻量规则的端口：自定义开启时用自定义值，否则用配置页的值 */
+    val effectivePorts: String
+        get() = if (useCustomIp) customPorts.trim().ifBlank { "22" } else lhPorts
+
+    /** 实际用于轻量规则的协议：自定义开启时用自定义值，否则用配置页的值 */
+    val effectiveProtocol: String
+        get() = if (useCustomIp) customProtocol.trim().ifBlank { "TCP" } else lhProtocol
+
     var eoZoneId: String
         get() = prefs.getString(K_EO_ZONE, "") ?: ""
         set(v) = prefs.edit().putString(K_EO_ZONE, v).apply()
@@ -85,6 +111,7 @@ class SecureConfig(context: Context) {
     /** 是否已完成必要配置 */
     fun isReady(lh: Boolean, eo: Boolean, esa: Boolean): String? {
         if (tcSecretId.isBlank() || tcSecretKey.isBlank()) return "腾讯云 SecretId/SecretKey 未配置"
+        if (useCustomIp && !IpFetcher.isValidIPv4(customIp)) return "自定义 IP 未填写或不是合法 IPv4"
         if (lh && lhInstanceId.isBlank()) return "轻量实例 ID 未配置"
         if (eo && eoZoneId.isBlank()) return "EO Zone ID 未配置"
         if (esa && (aliAk.isBlank() || aliSk.isBlank() || aliSiteId.isBlank() || esaRuleId.isBlank())) return "阿里云 AK/SK/SiteId/ESA规则ID 未配置"
@@ -124,6 +151,10 @@ class SecureConfig(context: Context) {
         private const val K_LH_INSTANCE = "lh_instance_id"
         private const val K_LH_PORTS = "lh_ports"
         private const val K_LH_PROTOCOL = "lh_protocol"
+        private const val K_USE_CUSTOM_IP = "use_custom_ip"
+        private const val K_CUSTOM_IP = "custom_ip"
+        private const val K_CUSTOM_PORTS = "custom_ports"
+        private const val K_CUSTOM_PROTOCOL = "custom_protocol"
         private const val K_EO_ZONE = "eo_zone_id"
         private const val K_ALI_AK = "ali_ak"
         private const val K_ALI_SK = "ali_sk"
@@ -134,6 +165,7 @@ class SecureConfig(context: Context) {
         /** 备份白名单：与上面所有 K_* 一一对应，新增字段时同步加这里 */
         private val ALL_KEYS = listOf(
             K_TC_ID, K_TC_KEY, K_TC_REGION, K_LH_INSTANCE, K_LH_PORTS, K_LH_PROTOCOL,
+            K_USE_CUSTOM_IP, K_CUSTOM_IP, K_CUSTOM_PORTS, K_CUSTOM_PROTOCOL,
             K_EO_ZONE, K_ALI_AK, K_ALI_SK, K_ALI_SITE, K_ALI_REGION, K_ESA_RULE
         )
     }

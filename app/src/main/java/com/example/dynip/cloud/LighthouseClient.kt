@@ -74,16 +74,18 @@ class LighthouseClient(private val cfg: SecureConfig) {
 
     /** 开启：确保规则存在。返回 (cidr, desc) 供状态记录 */
     fun add(ip: String): Pair<String, String> {
-        val protocol = cfg.lhProtocol.trim().ifBlank { "TCP" }
+        // 端口/协议取"生效值"：自定义开关打开时用主页手填值，否则用配置页的值
+        val protocol = cfg.effectiveProtocol.trim().ifBlank { "TCP" }
+        val ports = cfg.effectivePorts.trim().ifBlank { "22" }
         // 描述内嵌入协议，使 TCP/UDP 规则各自可精确识别与删除
-        val desc = "${RuleState.LH_PREFIX}${protocol}_${cfg.lhPorts.replace(",", "_")}".take(64)
+        val desc = "${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}".take(64)
         val cidr = "$ip/32"
         findOurRule(ip, protocol)?.let { existing ->
             // 回填云端真实描述：关闭时用它精确匹配删除，避免端口/协议变更导致删不掉
             L.n("轻量规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
             return cidr to existing.desc
         }
-        val rule = Rule(protocol, cfg.lhPorts, cidr, "ACCEPT", desc)
+        val rule = Rule(protocol, ports, cidr, "ACCEPT", desc)
         val payload = buildCreatePayload(rule)
         call("CreateFirewallRules", payload)
         L.n("轻量规则已新增: $cidr $protocol $desc")

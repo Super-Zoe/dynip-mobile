@@ -4,6 +4,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
@@ -43,9 +46,12 @@ class SettingsActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, 0, 0, dp(bottom)) }
 
-        fun sectionTitle(parent: LinearLayout, text: String) {
+        // 卡片标题：彩色实心圆点 ● + 加粗标题，与主页样式一致
+        fun sectionTitle(parent: LinearLayout, text: String, dotColor: String) {
             parent.addView(TextView(this).apply {
-                this.text = text
+                val sp = SpannableString("●  $text")
+                sp.setSpan(ForegroundColorSpan(Color.parseColor(dotColor)), 0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                this.text = sp
                 textSize = 15f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#3C4043"))
@@ -101,7 +107,7 @@ class SettingsActivity : AppCompatActivity() {
 
         // ── ① 腾讯云轻量 ──
         val tcCard = card("#F8FAFF", "#D2E3FC")
-        sectionTitle(tcCard, "腾讯云 · 轻量防火墙")
+        sectionTitle(tcCard, "腾讯云 · 轻量防火墙", "#1A73E8")
         val etTcId = field(tcCard, "腾讯云 SecretId", cfg.tcSecretId, true)
         val etTcKey = field(tcCard, "腾讯云 SecretKey", cfg.tcSecretKey, true)
         val etRegion = field(tcCard, "腾讯云 Region（默认 ap-guangzhou）", cfg.tcRegion)
@@ -126,13 +132,13 @@ class SettingsActivity : AppCompatActivity() {
 
         // ── ② EdgeOne ──
         val eoCard = card("#FFF9F2", "#F5DCC3")
-        sectionTitle(eoCard, "腾讯云 · EdgeOne")
+        sectionTitle(eoCard, "腾讯云 · EdgeOne", "#F9AB00")
         val etEoZone = field(eoCard, "EO Zone ID（zone-xxx）", cfg.eoZoneId, true)
         root.addView(eoCard, cardLp())
 
         // ── ③ 阿里云 ESA ──
         val esaCard = card("#F6FBF8", "#CEE8D9")
-        sectionTitle(esaCard, "阿里云 · ESA")
+        sectionTitle(esaCard, "阿里云 · ESA", "#1E8E3E")
         val etAliAk = field(esaCard, "阿里云 AccessKey ID", cfg.aliAk, true)
         val etAliSk = field(esaCard, "阿里云 AccessKey Secret", cfg.aliSk, true)
         val etAliSite = field(esaCard, "阿里云 ESA SiteId", cfg.aliSiteId, true)

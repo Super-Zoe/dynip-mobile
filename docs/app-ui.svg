@@ -1,65 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1080" width="420" height="1080" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1340" width="420" height="1340" role="img">
   <title>DynIP Mobile 主界面</title>
-  <desc>公网 IP 卡片、放行总开关、浅色分区卡、三色按钮、分级运行日志，以及底部吸底的配置备份区</desc>
-  <rect width="420" height="1080" fill="#F1F3F4"/>
+  <desc>公网 IP、自定义放行参数（开关/IP/端口/TCP-UDP）、放行总开关、状态、三云勾选、三色按钮、分级日志，以及位于页面末尾随页滚动的配置备份卡；各卡片标题带彩色圆点标记</desc>
+  <rect width="420" height="1340" fill="#F1F3F4"/>
   <rect x="0" y="0" width="420" height="64" fill="#1A73E8"/>
   <text x="24" y="41" font-family="sans-serif" font-size="20" fill="#FFFFFF" font-weight="bold">DynIP Mobile</text>
 
   <!-- ① 公网 IP：浅蓝卡 -->
   <rect x="20" y="84" width="380" height="104" rx="18" fill="#E8F0FE" stroke="#D2E3FC" stroke-width="2"/>
-  <text x="210" y="150" text-anchor="middle" font-family="sans-serif" font-size="34" fill="#1557B0" font-weight="bold">x.x.x.x</text>
+  <circle cx="34" cy="108" r="4" fill="#1A73E8"/>
+  <text x="46" y="113" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">公网 IP</text>
+  <text x="210" y="158" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#1557B0" font-weight="bold">x.x.x.x</text>
 
-  <!-- ② 总开关：开启时浅绿 -->
-  <rect x="20" y="208" width="380" height="84" rx="18" fill="#E6F4EA" stroke="#CEE8D9" stroke-width="2"/>
-  <text x="40" y="256" font-family="sans-serif" font-size="21" fill="#202124" font-weight="bold">临时放行总开关</text>
-  <rect x="330" y="235" width="54" height="30" rx="15" fill="#1E8E3E"/>
-  <circle cx="372" cy="250" r="12" fill="#FFFFFF"/>
-  <text x="40" y="281" font-family="sans-serif" font-size="17" fill="#1E8E3E" font-weight="bold">已开启</text>
+  <!-- ② 自定义放行参数：浅青卡（开关默认关闭） -->
+  <rect x="20" y="204" width="380" height="230" rx="18" fill="#E6F4F1" stroke="#BFE3D9" stroke-width="2"/>
+  <circle cx="34" cy="228" r="4" fill="#00897B"/>
+  <text x="46" y="233" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">自定义放行参数</text>
+  <rect x="36" y="246" width="20" height="20" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
+  <text x="66" y="262" font-family="sans-serif" font-size="13" fill="#5F6368">使用自定义 IP（开启后按下方参数放行）</text>
+  <text x="36" y="290" font-family="sans-serif" font-size="12" fill="#5F6368">IP 地址（如 203.0.113.10）</text>
+  <rect x="36" y="296" width="348" height="24" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
+  <text x="46" y="312" font-family="sans-serif" font-size="11" fill="#9AA0A6">留空则使用自动获取的公网 IP</text>
+  <text x="36" y="342" font-family="sans-serif" font-size="12" fill="#5F6368">放行端口（如 22 或 8000,8001）</text>
+  <rect x="36" y="348" width="348" height="24" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
+  <text x="46" y="364" font-family="sans-serif" font-size="11" fill="#9AA0A6">22</text>
+  <text x="36" y="392" font-family="sans-serif" font-size="12" fill="#5F6368">传输协议</text>
+  <circle cx="46" cy="412" r="7" fill="#FFFFFF" stroke="#5F6368" stroke-width="2"/>
+  <circle cx="46" cy="412" r="3" fill="#1A73E8"/>
+  <text x="60" y="417" font-family="sans-serif" font-size="13" fill="#202124">TCP</text>
+  <circle cx="126" cy="412" r="7" fill="#FFFFFF" stroke="#5F6368" stroke-width="2"/>
+  <text x="140" y="417" font-family="sans-serif" font-size="13" fill="#202124">UDP</text>
+  <rect x="270" y="397" width="114" height="28" rx="10" fill="#E6F4EA" stroke="#1E8E3E"/>
+  <text x="327" y="416" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#137333">保存自定义参数</text>
 
-  <!-- ③ 状态：浅绿卡 -->
-  <rect x="20" y="312" width="380" height="56" rx="18" fill="#F6FBF8" stroke="#CEE8D9" stroke-width="2"/>
-  <text x="36" y="346" font-family="sans-serif" font-size="15" fill="#202124">状态：已放行 x.x.x.x</text>
+  <!-- ③ 总开关：开启时浅绿 -->
+  <rect x="20" y="450" width="380" height="94" rx="18" fill="#E6F4EA" stroke="#CEE8D9" stroke-width="2"/>
+  <circle cx="34" cy="474" r="4" fill="#1A73E8"/>
+  <text x="46" y="479" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">临时放行</text>
+  <text x="40" y="512" font-family="sans-serif" font-size="20" fill="#202124" font-weight="bold">临时放行总开关</text>
+  <rect x="330" y="497" width="54" height="30" rx="15" fill="#1E8E3E"/>
+  <circle cx="372" cy="512" r="12" fill="#FFFFFF"/>
+  <text x="40" y="533" font-family="sans-serif" font-size="15" fill="#1E8E3E" font-weight="bold">已开启</text>
 
-  <!-- ④ 三云：浅橙卡 -->
-  <rect x="20" y="388" width="380" height="188" rx="18" fill="#FFF9F2" stroke="#F5DCC3" stroke-width="2"/>
-  <rect x="42" y="414" width="22" height="22" rx="4" fill="#1A73E8"/>
-  <path d="M47 425 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
-  <text x="78" y="432" font-family="sans-serif" font-size="17" fill="#202124">腾讯云轻量防火墙</text>
-  <rect x="42" y="466" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
-  <text x="78" y="484" font-family="sans-serif" font-size="17" fill="#202124">腾讯云EdgeOne</text>
-  <rect x="42" y="518" width="22" height="22" rx="4" fill="#1A73E8"/>
-  <path d="M47 529 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
-  <text x="78" y="536" font-family="sans-serif" font-size="17" fill="#202124">阿里云 ESA</text>
+  <!-- ④ 状态：浅绿卡 -->
+  <rect x="20" y="560" width="380" height="66" rx="18" fill="#F6FBF8" stroke="#CEE8D9" stroke-width="2"/>
+  <circle cx="34" cy="584" r="4" fill="#1E8E3E"/>
+  <text x="46" y="589" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">放行状态</text>
+  <text x="36" y="612" font-family="sans-serif" font-size="15" fill="#202124">已放行 x.x.x.x</text>
 
-  <!-- ⑤ 操作按钮：三色区分 -->
-  <rect x="20" y="596" width="380" height="62" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
-  <rect x="36" y="608" width="112" height="38" rx="10" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1"/>
-  <text x="92" y="633" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">刷新当前 IP</text>
-  <rect x="154" y="608" width="112" height="38" rx="10" fill="#E6F4EA" stroke="#1E8E3E" stroke-width="1"/>
-  <text x="210" y="633" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#137333">配置密钥</text>
-  <rect x="272" y="608" width="112" height="38" rx="10" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1"/>
-  <text x="328" y="633" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#A8660D">清空日志</text>
+  <!-- ⑤ 三云：浅橙卡 -->
+  <rect x="20" y="642" width="380" height="190" rx="18" fill="#FFF9F2" stroke="#F5DCC3" stroke-width="2"/>
+  <circle cx="34" cy="666" r="4" fill="#F9AB00"/>
+  <text x="46" y="671" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">要管理的云</text>
+  <rect x="42" y="690" width="22" height="22" rx="4" fill="#1A73E8"/>
+  <path d="M47 701 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
+  <text x="78" y="708" font-family="sans-serif" font-size="17" fill="#202124">腾讯云轻量防火墙</text>
+  <rect x="42" y="742" width="22" height="22" rx="4" fill="#FFFFFF" stroke="#9AA0A6" stroke-width="2"/>
+  <text x="78" y="760" font-family="sans-serif" font-size="17" fill="#202124">腾讯云EdgeOne</text>
+  <rect x="42" y="794" width="22" height="22" rx="4" fill="#1A73E8"/>
+  <path d="M47 805 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
+  <text x="78" y="812" font-family="sans-serif" font-size="17" fill="#202124">阿里云 ESA</text>
 
-  <!-- ⑥ 运行日志：正常显示关键结果 + 每云操作细节 -->
-  <rect x="20" y="678" width="380" height="244" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
-  <text x="36" y="710" font-family="sans-serif" font-size="14" fill="#202124" font-weight="bold">运行日志</text>
-  <text x="34" y="742" font-family="monospace" font-size="12" fill="#3C4043">[i] === 开启：放行当前公网 IP ===</text>
-  <text x="34" y="764" font-family="monospace" font-size="12" fill="#3C4043">[i] 当前公网 IP: x.x.x.x</text>
-  <text x="34" y="786" font-family="monospace" font-size="12" fill="#3C4043">[i] 公网 IP 来源 https://api.ipify.org</text>
-  <text x="34" y="808" font-family="monospace" font-size="12" fill="#3C4043">[n] 轻量规则已新增 x.x.x.x/32 TCP</text>
-  <text x="34" y="830" font-family="monospace" font-size="12" fill="#3C4043">[n] EO 标记规则已追加 DynIPMobile-...</text>
-  <text x="34" y="852" font-family="monospace" font-size="12" fill="#3C4043">[n] ESA 目标规则已放行 Id=...</text>
-  <text x="34" y="874" font-family="monospace" font-size="12" fill="#3C4043">[i] 已放行 x.x.x.x（全部成功）</text>
-  <text x="34" y="900" font-family="sans-serif" font-size="11" fill="#5F6368">出错时自动展开全部细节，便于排障</text>
+  <!-- ⑥ 操作按钮：三色区分 -->
+  <rect x="20" y="848" width="380" height="84" rx="18" fill="#F1F3F4" stroke="#E8EAED" stroke-width="2"/>
+  <circle cx="34" cy="872" r="4" fill="#5F6368"/>
+  <text x="46" y="877" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">快捷操作</text>
+  <rect x="36" y="890" width="112" height="32" rx="10" fill="#E8F0FE" stroke="#1A73E8" stroke-width="1"/>
+  <text x="92" y="911" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">刷新当前 IP</text>
+  <rect x="154" y="890" width="112" height="32" rx="10" fill="#E6F4EA" stroke="#1E8E3E" stroke-width="1"/>
+  <text x="210" y="911" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#137333">配置密钥</text>
+  <rect x="272" y="890" width="112" height="32" rx="10" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1"/>
+  <text x="328" y="911" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#A8660D">清空日志</text>
 
-  <!-- ⑦ 配置备份：吸底固定 -->
-  <rect x="20" y="940" width="380" height="120" rx="18" fill="#F3F0FF" stroke="#D8CEF5" stroke-width="2"/>
-  <text x="40" y="968" font-family="sans-serif" font-size="15" fill="#3C4043" font-weight="bold">配置备份（密码加密）</text>
-  <text x="40" y="992" font-family="sans-serif" font-size="12" fill="#5F6368">备份密码</text>
-  <rect x="40" y="997" width="340" height="22" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
-  <text x="50" y="1012" font-family="sans-serif" font-size="11" fill="#9AA0A6">填写备份密码</text>
-  <rect x="40" y="1029" width="164" height="22" rx="10" fill="#E8F0FE" stroke="#1A73E8"/>
-  <text x="122" y="1044" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">导出配置</text>
-  <rect x="216" y="1029" width="164" height="22" rx="10" fill="#F1F3F4" stroke="#DADCE0"/>
-  <text x="298" y="1044" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#5F6368">导入配置</text>
+  <!-- ⑦ 运行日志：正常显示关键结果 + 每云操作细节 -->
+  <rect x="20" y="948" width="380" height="244" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
+  <circle cx="34" cy="972" r="4" fill="#1A73E8"/>
+  <text x="46" y="977" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">运行日志</text>
+  <text x="34" y="1006" font-family="monospace" font-size="12" fill="#3C4043">[i] === 开启：放行当前公网 IP ===</text>
+  <text x="34" y="1028" font-family="monospace" font-size="12" fill="#3C4043">[i] 当前公网 IP: x.x.x.x</text>
+  <text x="34" y="1050" font-family="monospace" font-size="12" fill="#3C4043">[n] 公网 IP 来源 https://api.ipify.org</text>
+  <text x="34" y="1072" font-family="monospace" font-size="12" fill="#3C4043">[n] 轻量规则已新增 x.x.x.x/32 TCP</text>
+  <text x="34" y="1094" font-family="monospace" font-size="12" fill="#3C4043">[n] EO 标记规则已追加 DynIPMobile-...</text>
+  <text x="34" y="1116" font-family="monospace" font-size="12" fill="#3C4043">[n] ESA 目标规则已放行 Id=...</text>
+  <text x="34" y="1138" font-family="monospace" font-size="12" fill="#3C4043">[i] 已放行 x.x.x.x（全部成功）</text>
+  <text x="34" y="1164" font-family="sans-serif" font-size="11" fill="#5F6368">出错时自动展开全部细节，便于排障</text>
+
+  <!-- ⑧ 配置备份：页面最后一张卡，随页滚动 -->
+  <rect x="20" y="1208" width="380" height="120" rx="18" fill="#F3F0FF" stroke="#D8CEF5" stroke-width="2"/>
+  <circle cx="34" cy="1232" r="4" fill="#7B1FA2"/>
+  <text x="46" y="1237" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">配置备份（密码加密）</text>
+  <text x="40" y="1261" font-family="sans-serif" font-size="12" fill="#5F6368">备份密码</text>
+  <rect x="40" y="1266" width="340" height="22" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
+  <text x="50" y="1281" font-family="sans-serif" font-size="11" fill="#9AA0A6">填写备份密码</text>
+  <rect x="40" y="1298" width="164" height="22" rx="10" fill="#E8F0FE" stroke="#1A73E8"/>
+  <text x="122" y="1313" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">导出配置</text>
+  <rect x="216" y="1298" width="164" height="22" rx="10" fill="#F1F3F4" stroke="#DADCE0"/>
+  <text x="298" y="1313" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#5F6368">导入配置</text>
 </svg>
