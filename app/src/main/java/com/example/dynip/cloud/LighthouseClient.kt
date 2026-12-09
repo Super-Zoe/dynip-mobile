@@ -80,20 +80,20 @@ class LighthouseClient(private val cfg: SecureConfig) {
         val cidr = "$ip/32"
         findOurRule(ip, protocol)?.let { existing ->
             // 回填云端真实描述：关闭时用它精确匹配删除，避免端口/协议变更导致删不掉
-            L.d("轻量规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
+            L.n("轻量规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
             return cidr to existing.desc
         }
         val rule = Rule(protocol, cfg.lhPorts, cidr, "ACCEPT", desc)
         val payload = buildCreatePayload(rule)
         call("CreateFirewallRules", payload)
-        L.d("轻量规则已新增: $cidr $protocol $desc")
+        L.n("轻量规则已新增: $cidr $protocol $desc")
         return cidr to desc
     }
 
     /** 关闭：删除记录中的那条规则 */
     fun remove(cidr: String, desc: String) {
         if (cidr.isBlank() && desc.isBlank()) {
-            L.d("轻量无记录规则，跳过删除")
+            L.n("轻量无记录规则，跳过删除")
             return
         }
         // 用 [] 包裹并打印长度，便于从日志发现不可见字符/前后空格
@@ -131,13 +131,13 @@ class LighthouseClient(private val cfg: SecureConfig) {
             }
             if (found != null) {
                 call("DeleteFirewallRules", buildDeletePayload(found))
-                L.d("轻量规则已删除: 云端desc=[${found.desc}] cidr=[${found.cidr}]")
+                L.n("轻量规则已删除: 云端desc=[${found.desc}] cidr=[${found.cidr}]")
                 return
             }
             offset += 100
             if (offset >= total) break
         }
-        L.d("轻量规则未找到（可能已被删），跳过: cidr=[$cidr] desc=[$desc]")
+        L.n("轻量规则未找到（可能已被删），跳过: cidr=[$cidr] desc=[$desc]")
     }
 
     private fun buildCreatePayload(r: Rule): String =

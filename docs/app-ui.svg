@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 880" width="420" height="880" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1080" width="420" height="1080" role="img">
   <title>DynIP Mobile 主界面</title>
-  <desc>公网 IP 卡片、醒目的放行总开关、浅色分区卡片、三色操作按钮与分级运行日志</desc>
-  <rect width="420" height="880" fill="#F1F3F4"/>
+  <desc>公网 IP 卡片、放行总开关、浅色分区卡、三色按钮、分级运行日志，以及底部吸底的配置备份区</desc>
+  <rect width="420" height="1080" fill="#F1F3F4"/>
   <rect x="0" y="0" width="420" height="64" fill="#1A73E8"/>
   <text x="24" y="41" font-family="sans-serif" font-size="20" fill="#FFFFFF" font-weight="bold">DynIP Mobile</text>
 
-  <!-- ① 公网 IP：浅蓝卡，已去掉卡内小字 -->
+  <!-- ① 公网 IP：浅蓝卡 -->
   <rect x="20" y="84" width="380" height="104" rx="18" fill="#E8F0FE" stroke="#D2E3FC" stroke-width="2"/>
   <text x="210" y="150" text-anchor="middle" font-family="sans-serif" font-size="34" fill="#1557B0" font-weight="bold">x.x.x.x</text>
 
@@ -20,7 +20,7 @@
   <rect x="20" y="312" width="380" height="56" rx="18" fill="#F6FBF8" stroke="#CEE8D9" stroke-width="2"/>
   <text x="36" y="346" font-family="sans-serif" font-size="15" fill="#202124">状态：已放行 x.x.x.x</text>
 
-  <!-- ④ 三云：浅橙卡，已去掉标题小字 -->
+  <!-- ④ 三云：浅橙卡 -->
   <rect x="20" y="388" width="380" height="188" rx="18" fill="#FFF9F2" stroke="#F5DCC3" stroke-width="2"/>
   <rect x="42" y="414" width="22" height="22" rx="4" fill="#1A73E8"/>
   <path d="M47 425 l5 5 l9 -10" stroke="#FFFFFF" stroke-width="3" fill="none"/>
@@ -40,10 +40,26 @@
   <rect x="272" y="608" width="112" height="38" rx="10" fill="#FEF7E0" stroke="#F9AB00" stroke-width="1"/>
   <text x="328" y="633" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#A8660D">清空日志</text>
 
-  <!-- ⑥ 运行日志：浅蓝卡，正常只显示关键结果 -->
-  <rect x="20" y="678" width="380" height="182" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
+  <!-- ⑥ 运行日志：正常显示关键结果 + 每云操作细节 -->
+  <rect x="20" y="678" width="380" height="244" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
   <text x="36" y="710" font-family="sans-serif" font-size="14" fill="#202124" font-weight="bold">运行日志</text>
-  <text x="34" y="742" font-family="monospace" font-size="12" fill="#3C4043">=== 开启：放行当前公网 IP ===</text>
-  <text x="34" y="766" font-family="monospace" font-size="12" fill="#3C4043">当前公网 IP: x.x.x.x</text>
-  <text x="34" y="790" font-family="monospace" font-size="12" fill="#3C4043">已放行 x.x.x.x（全部成功）</text>
+  <text x="34" y="742" font-family="monospace" font-size="12" fill="#3C4043">[i] === 开启：放行当前公网 IP ===</text>
+  <text x="34" y="764" font-family="monospace" font-size="12" fill="#3C4043">[i] 当前公网 IP: x.x.x.x</text>
+  <text x="34" y="786" font-family="monospace" font-size="12" fill="#3C4043">[i] 公网 IP 来源 https://api.ipify.org</text>
+  <text x="34" y="808" font-family="monospace" font-size="12" fill="#3C4043">[n] 轻量规则已新增 x.x.x.x/32 TCP</text>
+  <text x="34" y="830" font-family="monospace" font-size="12" fill="#3C4043">[n] EO 标记规则已追加 DynIPMobile-...</text>
+  <text x="34" y="852" font-family="monospace" font-size="12" fill="#3C4043">[n] ESA 目标规则已放行 Id=...</text>
+  <text x="34" y="874" font-family="monospace" font-size="12" fill="#3C4043">[i] 已放行 x.x.x.x（全部成功）</text>
+  <text x="34" y="900" font-family="sans-serif" font-size="11" fill="#5F6368">出错时自动展开全部细节，便于排障</text>
+
+  <!-- ⑦ 配置备份：吸底固定 -->
+  <rect x="20" y="940" width="380" height="120" rx="18" fill="#F3F0FF" stroke="#D8CEF5" stroke-width="2"/>
+  <text x="40" y="968" font-family="sans-serif" font-size="15" fill="#3C4043" font-weight="bold">配置备份（密码加密）</text>
+  <text x="40" y="992" font-family="sans-serif" font-size="12" fill="#5F6368">备份密码</text>
+  <rect x="40" y="997" width="340" height="22" rx="6" fill="#FFFFFF" stroke="#DADCE0"/>
+  <text x="50" y="1012" font-family="sans-serif" font-size="11" fill="#9AA0A6">填写备份密码</text>
+  <rect x="40" y="1029" width="164" height="22" rx="10" fill="#E8F0FE" stroke="#1A73E8"/>
+  <text x="122" y="1044" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">导出配置</text>
+  <rect x="216" y="1029" width="164" height="22" rx="10" fill="#F1F3F4" stroke="#DADCE0"/>
+  <text x="298" y="1044" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#5F6368">导入配置</text>
 </svg>

@@ -24,7 +24,7 @@ object IpFetcher {
                 val raw = Net.get(url).trim()
                 val ip = raw.lines().firstOrNull()?.trim().orEmpty()
                 if (ipv4Regex.matches(ip)) {
-                    L.d("公网 IP 来源 $url -> $ip")
+                    L.n("公网 IP 来源 $url -> $ip")
                     return ip
                 }
                 errors.add("$url 返回非法值: ${ip.take(40)}")

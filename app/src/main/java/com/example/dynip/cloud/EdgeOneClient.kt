@@ -168,12 +168,12 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         val name = "${RuleState.EO_PREFIX}$ip".take(64)
         // 幂等：已存在则跳过
         if (containsTaggedRule(arr, RuleState.EO_PREFIX)) {
-            L.d("EO 标记规则已存在，先移除旧的再追加")
+            L.n("EO 标记规则已存在，先移除旧的再追加")
             removeTagged(arr)
         }
         arr.put(buildRule(ip, name, arr))
         write(arr, before, expectPresent = true)
-        L.d("EO 标记规则已追加: $name")
+        L.n("EO 标记规则已追加: $name")
         return name
     }
 
@@ -183,12 +183,12 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         val arr = rulesArray(JSONObject(before))
             ?: throw RuntimeException("EO 响应里没有 CustomRules.Rules")
         if (!containsTaggedRule(arr, RuleState.EO_PREFIX)) {
-            L.d("EO 无标记规则，跳过删除")
+            L.n("EO 无标记规则，跳过删除")
             return
         }
         removeTagged(arr)
         write(arr, before, expectPresent = false)
-        L.d("EO 标记规则已删除: ${name.ifBlank { "(按前缀)" }}")
+        L.n("EO 标记规则已删除: ${name.ifBlank { "(按前缀)" }}")
     }
 
     private fun removeTagged(arr: JSONArray) {

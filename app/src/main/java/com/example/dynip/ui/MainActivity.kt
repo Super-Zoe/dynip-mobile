@@ -6,10 +6,12 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -33,6 +35,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbLh: CheckBox
     private lateinit var cbEo: CheckBox
     private lateinit var cbEsa: CheckBox
+    private lateinit var etBackupPwd: EditText
+    private lateinit var exportLauncher: androidx.activity.result.ActivityResultLauncher<String>
+    private lateinit var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private var busy = false
     // 程序回写 isChecked 时不能触发业务逻辑，否则 onResume 会误开关规则
     private var suppressSwitchEvent = false
@@ -47,12 +52,27 @@ class MainActivity : AppCompatActivity() {
         engine = Engine(cfg, state)
         title = "DynIP Mobile"
 
-        val root = LinearLayout(this).apply {
+        // SAF 文件选择器：无需存储权限，由系统授予临时读写 URI 权限
+        exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri != null) doExport(uri)
+        }
+        importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) doImport(uri)
+        }
+
+        // 外层：上方字段/日志区可滚动，下方备份区吸底固定
+        val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#F1F3F4"))
-            setPadding(dp(20f), dp(20f), dp(20f), dp(24f))
+            setPadding(dp(20f), dp(20f), dp(20f), dp(20f))
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(16f))
         }
         val scroll = ScrollView(this).apply { addView(root) }
+        outer.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // ① 公网 IP：进入页面即可看到，单独成卡、最显眼
         val ipCard = LinearLayout(this).apply {
@@ -163,7 +183,57 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(tvLog, wrapLp())
         root.addView(logCard, cardLp(bottom = 0f))
 
-        setContentView(scroll)
+        // ⑤ 配置备份（密码加密，可换机导入）：吸底固定，不随字段滚动
+        val backupCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBg("#F3F0FF", "#D8CEF5")
+            setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
+        }
+        backupCard.addView(TextView(this).apply {
+            text = "配置备份（密码加密）"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.parseColor("#3C4043"))
+            setPadding(0, 0, 0, dp(6f))
+        }, wrapLp())
+        backupCard.addView(TextView(this).apply {
+            text = "备份密码"
+            textSize = 14f
+            setTextColor(Color.parseColor("#5F6368"))
+            setPadding(0, dp(8f), 0, dp(4f))
+        }, wrapLp())
+        etBackupPwd = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_NORMAL
+            textSize = 14f
+            setTextColor(Color.parseColor("#202124"))
+            setSingleLine(true)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(6f).toFloat()
+                setColor(Color.WHITE)
+                setStroke(dp(1f), Color.parseColor("#DADCE0"))
+            }
+            setPadding(dp(10f), dp(8f), dp(10f), dp(8f))
+        }
+        backupCard.addView(etBackupPwd, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, 0, 0, dp(10f)) })
+
+        val backupRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val btnExport = dialogButton("导出配置", "#E8F0FE", "#1A73E8", "#1557B0")
+        val btnImport = dialogButton("导入配置", "#F1F3F4", "#DADCE0", "#5F6368")
+        backupRow.addView(btnExport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        backupRow.addView(btnImport, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        backupCard.addView(backupRow)
+        outer.addView(backupCard, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(8f), 0, 0) })
+
+        setContentView(outer)
 
         L.onRender { text -> runOnUiThread { tvLog.text = text } }
 
@@ -171,6 +241,8 @@ class MainActivity : AppCompatActivity() {
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnClearLog.setOnClickListener { L.clear() }
         btnRefreshIp.setOnClickListener { refreshPublicIp() }
+        btnExport.setOnClickListener { exportLauncher.launch("dynip-backup.txt") }
+        btnImport.setOnClickListener { importLauncher.launch(arrayOf("text/plain", "application/octet-stream")) }
 
         switchEnable.setOnCheckedChangeListener { _, checked ->
             if (busy || suppressSwitchEvent) return@setOnCheckedChangeListener
@@ -257,6 +329,20 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor(textColor))
         }
 
+    /** 备份区按钮：与配置页原按钮样式一致 */
+    private fun dialogButton(text: String, fill: String, stroke: String, textColor: String) =
+        Button(this).apply {
+            this.text = text
+            textSize = 14f
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(10f).toFloat()
+                setColor(Color.parseColor(fill))
+                setStroke(dp(1f), Color.parseColor(stroke))
+            }
+            setTextColor(Color.parseColor(textColor))
+        }
+
     private fun wrapLp(top: Float = 0f) = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
         setMargins(0, dp(top), 0, 0)
@@ -265,6 +351,44 @@ class MainActivity : AppCompatActivity() {
     private fun cardLp(bottom: Float = 16f) = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
         setMargins(0, 0, 0, dp(bottom))
+    }
+
+    // ── 配置备份：密码加密导出/导入，逻辑与配置页原实现一致 ──
+    private fun currentPassword(): CharArray? {
+        val pwd = etBackupPwd.text.toString()
+        if (pwd.isEmpty()) {
+            Toast.makeText(this, "请先填写备份密码", Toast.LENGTH_SHORT).show()
+            return null
+        }
+        return pwd.toCharArray()
+    }
+
+    private fun doExport(uri: Uri) {
+        val pwd = currentPassword() ?: return
+        try {
+            val payload = ConfigBackup.encrypt(cfg.exportJson(), pwd)
+            contentResolver.openOutputStream(uri)?.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                ?: throw IllegalStateException("无法写入文件")
+            Toast.makeText(this, "已导出（密码与文件分开保管）", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "导出失败：${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun doImport(uri: Uri) {
+        val pwd = currentPassword() ?: return
+        try {
+            val text = contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+                ?: throw IllegalStateException("无法读取文件")
+            val json = ConfigBackup.decrypt(text, pwd)
+                ?: throw IllegalStateException("密码错误或文件损坏")
+            val count = cfg.importJson(json)
+            if (count <= 0) throw IllegalStateException("配置格式不兼容")
+            Toast.makeText(this, "已导入 $count 项配置", Toast.LENGTH_LONG).show()
+            etBackupPwd.setText("")
+        } catch (e: Exception) {
+            Toast.makeText(this, "导入失败：${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun requestNotificationPermission() {
