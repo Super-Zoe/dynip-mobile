@@ -369,6 +369,7 @@ class MainActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 busy = true
                 btnToggle.isEnabled = false
+                renderToggle() // 立即进入 Running 态，后续 refreshStatus 也因 busy 保持 Running
                 val r = if (turnOn) engine.enable(cbLh.isChecked, cbEo.isChecked, cbEsa.isChecked) else engine.disable()
                 Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_LONG).show()
                 refreshPublicIp()
@@ -377,6 +378,7 @@ class MainActivity : AppCompatActivity() {
                 refreshStatus()
                 busy = false
                 btnToggle.isEnabled = true
+                renderToggle() // 恢复真实状态 ON/OFF
             }
         }
 
@@ -454,9 +456,22 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** 圆形按钮直接显示当前放行状态 */
-    private fun renderToggle(on: Boolean) {
+    /** 圆形按钮：运行中显示 Running（琥珀色）；否则按真实放行记录显示 ON/OFF */
+    private fun renderToggle() {
+        if (busy) {
+            btnToggle.text = "Running"
+            btnToggle.textSize = 13f
+            (btnToggle.background as? GradientDrawable)?.apply {
+                setColor(Color.parseColor("#F9AB00"))
+                setStroke(dp(2f), Color.parseColor("#A8660D"))
+            }
+            btnToggle.setTextColor(Color.WHITE)
+            btnToggle.contentDescription = "正在执行放行操作"
+            return
+        }
+        val on = state.load().enabled
         btnToggle.text = if (on) "ON" else "OFF"
+        btnToggle.textSize = 22f
         (btnToggle.background as? GradientDrawable)?.apply {
             setColor(Color.parseColor(if (on) "#1E8E3E" else "#9AA0A6"))
             setStroke(dp(2f), Color.parseColor(if (on) "#137333" else "#5F6368"))
@@ -465,9 +480,7 @@ class MainActivity : AppCompatActivity() {
         btnToggle.contentDescription = if (on) "当前已放行，点击关闭" else "当前未放行，点击开启"
     }
 
-    private fun refreshStatus() {
-        renderToggle(state.load().enabled)
-    }
+    private fun refreshStatus() = renderToggle()
 
     private fun roundedBg(fill: String, stroke: String? = null) = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
