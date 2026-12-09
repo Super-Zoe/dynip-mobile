@@ -42,6 +42,29 @@ class SecureConfig(context: Context) {
         }
     }
 
+    // ── 放行范围勾选状态：主页保存/恢复，默认三项全勾选 ──
+    // 与 useCustomIp 一致用 "1"/"0" 字符串，纳入备份白名单
+    var useLh: Boolean
+        get() = (prefs.getString(K_USE_LH, "1") ?: "1") == "1"
+        set(v) = prefs.edit().putString(K_USE_LH, if (v) "1" else "0").apply()
+
+    var useEo: Boolean
+        get() = (prefs.getString(K_USE_EO, "1") ?: "1") == "1"
+        set(v) = prefs.edit().putString(K_USE_EO, if (v) "1" else "0").apply()
+
+    var useEsa: Boolean
+        get() = (prefs.getString(K_USE_ESA, "1") ?: "1") == "1"
+        set(v) = prefs.edit().putString(K_USE_ESA, if (v) "1" else "0").apply()
+
+    /** 最近一次成功获取的公网 IP，仅用于界面失败回退，不进备份白名单 */
+    var lastPublicIp: String
+        get() = prefs.getString(K_LAST_PUBLIC_IP, "") ?: ""
+        set(v) = prefs.edit().putString(K_LAST_PUBLIC_IP, v).apply()
+
+    var lastPublicIpAt: Long
+        get() = prefs.getLong(K_LAST_PUBLIC_IP_AT, 0L)
+        set(v) = prefs.edit().putLong(K_LAST_PUBLIC_IP_AT, v).apply()
+
     // 腾讯云
     var tcSecretId: String
         get() = prefs.getString(K_TC_ID, "") ?: ""
@@ -157,6 +180,11 @@ class SecureConfig(context: Context) {
     }
 
     companion object {
+        private const val K_USE_LH = "use_lh"
+        private const val K_USE_EO = "use_eo"
+        private const val K_USE_ESA = "use_esa"
+        private const val K_LAST_PUBLIC_IP = "last_public_ip"
+        private const val K_LAST_PUBLIC_IP_AT = "last_public_ip_at"
         private const val K_TC_ID = "tc_secret_id"
         private const val K_TC_KEY = "tc_secret_key"
         private const val K_TC_REGION = "tc_region"
@@ -176,6 +204,7 @@ class SecureConfig(context: Context) {
 
         /** 备份白名单：保留旧自定义端口/协议键以兼容还原，导入后会立即迁移并清除 */
         private val ALL_KEYS = listOf(
+            K_USE_LH, K_USE_EO, K_USE_ESA,
             K_TC_ID, K_TC_KEY, K_TC_REGION, K_LH_INSTANCE, K_LH_PORTS, K_LH_PROTOCOL,
             K_USE_CUSTOM_IP, K_CUSTOM_IP, K_CUSTOM_PORTS, K_CUSTOM_PROTOCOL,
             K_EO_ZONE, K_ALI_AK, K_ALI_SK, K_ALI_SITE, K_ALI_REGION, K_ESA_RULE

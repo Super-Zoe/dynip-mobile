@@ -30,7 +30,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             val useCustom = cfg.useCustomIp
             L.i("=== 开启：放行${if (useCustom) "自定义 IP" else "当前公网 IP"} ===")
             // 自定义开启时用手填 IP 放行所有勾选的云；关闭时仍自动获取公网 IP
-            val ip = if (useCustom) cfg.customIp.trim() else IpFetcher.fetch()
+            val ip = if (useCustom) cfg.customIp.trim() else IpFetcher.fetch(cfg)
             L.i("${if (useCustom) "自定义 IP" else "当前公网 IP"}: $ip")
 
             var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""; var esaOriginalConfig = ""

@@ -212,16 +212,20 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(16f), dp(10f), dp(16f), dp(10f))
         }
         val cloudChecks = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        // 默认三项全勾选；已保存过则以历史勾选状态为准（监听器在初值之后挂，不触发回写）
         cbLh = CheckBox(this).apply {
-            text = "腾讯云轻量防火墙"; isChecked = true; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
+            text = "腾讯云轻量防火墙"; isChecked = cfg.useLh; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
         // EO 免费版基础访问管控不支持「放行」，App 改用排他拦截（not(... in...) + Deny）
         cbEo = CheckBox(this).apply {
-            text = "腾讯云EdgeOne"; isChecked = false; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
+            text = "腾讯云EdgeOne"; isChecked = cfg.useEo; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
         cbEsa = CheckBox(this).apply {
-            text = "阿里云 ESA"; isChecked = true; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
+            text = "阿里云 ESA"; isChecked = cfg.useEsa; textSize = 15f; setPadding(dp(8f), dp(6f), 0, dp(6f))
         }
+        cbLh.setOnCheckedChangeListener { _, checked -> cfg.useLh = checked }
+        cbEo.setOnCheckedChangeListener { _, checked -> cfg.useEo = checked }
+        cbEsa.setOnCheckedChangeListener { _, checked -> cfg.useEsa = checked }
         listOf(cbLh, cbEo, cbEsa).forEach { cb ->
             cloudChecks.addView(cb, wrapLp())
         }
@@ -425,17 +429,20 @@ class MainActivity : AppCompatActivity() {
 
         tvIp.text = "刷新中…"
         lifecycleScope.launch {
-            val ip = withContext(Dispatchers.IO) {
-                try { IpFetcher.fetch() } catch (e: Exception) { null }
+            val result = withContext(Dispatchers.IO) {
+                try { IpFetcher.fetchForDisplay(cfg) } catch (e: Exception) { null }
             }
             if (seq != ipRefreshSeq) return@launch // 过期请求不覆盖最新一次点击的结果
-            if (ip == null) {
+            if (result == null) {
                 tvIp.text = "获取失败，点击重试"
                 if (showFeedback) Toast.makeText(this@MainActivity, "刷新失败，请重试", Toast.LENGTH_SHORT).show()
             } else {
-                tvIp.text = ip
-                L.d("界面显示公网 IP: $ip")
-                if (showFeedback) Toast.makeText(this@MainActivity, "已刷新公网 IP", Toast.LENGTH_SHORT).show()
+                tvIp.text = result.ip
+                L.d("界面显示公网 IP: ${result.ip}（来源 ${result.source}）")
+                if (showFeedback) {
+                    val tip = if (result.fromCache) "当前显示上次获取的 IP" else "已刷新公网 IP"
+                    Toast.makeText(this@MainActivity, tip, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
