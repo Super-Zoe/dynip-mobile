@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 1292" width="420" height="1292" role="img">
   <title>DynIP Mobile 主界面（默认折叠状态）</title>
-  <desc>公网 IP、紧随其后的放行参数卡（放行端口与 TCP/UDP）、默认收起的自定义放行参数文字入口、放行总开关、状态、三云勾选、三色按钮、分级日志，以及页面末尾默认收起的配置备份文字入口</desc>
+  <desc>公网 IP、紧随其后的放行参数卡（放行端口与 TCP/UDP，卡内嵌默认收起的自定义放行参数文字入口）、放行总开关、状态、三云勾选、三色按钮、分级日志，以及页面末尾默认收起的配置备份文字入口</desc>
   <rect width="420" height="1292" fill="#F1F3F4"/>
   <rect x="0" y="0" width="420" height="64" fill="#1A73E8"/>
   <text x="24" y="41" font-family="sans-serif" font-size="20" fill="#FFFFFF" font-weight="bold">DynIP Mobile</text>
@@ -12,7 +12,7 @@
   <text x="210" y="158" text-anchor="middle" font-family="sans-serif" font-size="32" fill="#1557B0" font-weight="bold">x.x.x.x</text>
 
   <!-- ② 放行参数：公网 IP 下方，端口/协议唯一配置入口 -->
-  <rect x="20" y="204" width="380" height="150" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
+  <rect x="20" y="204" width="380" height="230" rx="18" fill="#F8FAFF" stroke="#D2E3FC" stroke-width="2"/>
   <circle cx="34" cy="228" r="4" fill="#1A73E8"/>
   <text x="46" y="233" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">放行参数</text>
   <text x="36" y="260" font-family="sans-serif" font-size="12" fill="#5F6368">放行端口（如 22 或 8000,8001）</text>
@@ -27,12 +27,12 @@
   <rect x="270" y="313" width="114" height="28" rx="10" fill="#E8F0FE" stroke="#1A73E8"/>
   <text x="327" y="332" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#1557B0">保存放行参数</text>
 
-  <!-- ③ 自定义放行参数：默认收起，仅文字可点 -->
-  <rect x="20" y="370" width="380" height="64" rx="18" fill="#E6F4F1" stroke="#BFE3D9" stroke-width="2"/>
-  <rect x="36" y="386" width="348" height="32" rx="10" fill="#E6F4F1" stroke="#BFE3D9"/>
-  <text x="50" y="407" font-family="sans-serif" font-size="14" fill="#00897B" font-weight="bold">▸  自定义放行参数</text>
+  <!-- ② 内嵌自定义放行参数：并入同一张卡，默认收起仅文字可点 -->
+  <rect x="36" y="355" width="348" height="64" rx="14" fill="#E6F4F1" stroke="#BFE3D9" stroke-width="2"/>
+  <rect x="50" y="370" width="320" height="34" rx="10" fill="#E6F4F1" stroke="#BFE3D9"/>
+  <text x="62" y="392" font-family="sans-serif" font-size="14" fill="#00897B" font-weight="bold">▸  自定义放行参数</text>
 
-  <!-- ④ 总开关：开启时浅绿 -->
+  <!-- ③ 总开关：开启时浅绿 -->
   <rect x="20" y="450" width="380" height="94" rx="18" fill="#E6F4EA" stroke="#CEE8D9" stroke-width="2"/>
   <circle cx="34" cy="474" r="4" fill="#1A73E8"/>
   <text x="46" y="479" font-family="sans-serif" font-size="14" fill="#3C4043" font-weight="bold">临时放行</text>

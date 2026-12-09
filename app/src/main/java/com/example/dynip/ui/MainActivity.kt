@@ -136,7 +136,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#F1F3F4"))
             setPadding(dp(20f), dp(20f), dp(20f), dp(20f))
         }
-        val scroll = ScrollView(this).apply { addView(root) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(root) }
 
         // 卡片内的小输入框（自定义参数用），白底圆角 + 明文
         fun inlineField(parent: LinearLayout, label: String, initial: String, hint: String): EditText {
@@ -183,7 +183,7 @@ class MainActivity : AppCompatActivity() {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(ipCard, cardLp())
 
-        // ② 放行参数：从配置页移入主页，位于公网 IP 下方；端口/协议全 App 只保留这一份
+        // ② 放行参数：公网 IP 下方唯一参数卡；端口/协议全 App 只保留这一份
         val ruleCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F8FAFF", "#D2E3FC")
@@ -208,35 +208,36 @@ class MainActivity : AppCompatActivity() {
         ruleCard.addView(btnSaveRule, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, dp(12f), 0, 0) })
-        root.addView(ruleCard, cardLp())
 
-        // ③ 自定义放行参数：默认收起，只留文字入口；端口/协议复用上方「放行参数」
-        val customCard = LinearLayout(this).apply {
+        // 自定义放行参数：并入本卡作为浅绿子区，默认收起只留文字入口；端口/协议复用上方字段
+        val customSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#E6F4F1", "#BFE3D9")
-            setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
+            setPadding(dp(14f), dp(10f), dp(14f), dp(14f))
         }
+        ruleCard.addView(customSection, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { setMargins(0, dp(14f), 0, 0) })
         val tvFoldCustom = foldText("", "#E6F4F1", "#BFE3D9", "#00897B")
-        customCard.addView(tvFoldCustom, LinearLayout.LayoutParams(
+        customSection.addView(tvFoldCustom, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         val customBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        customBody.addView(dottedTitle("自定义放行参数", "#00897B"), titleLp())
         val cbUseCustom = CheckBox(this).apply {
             text = "使用自定义 IP（开启后按上方放行参数放行）"
             isChecked = cfg.useCustomIp
             textSize = 14f
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
-        customBody.addView(cbUseCustom, wrapLp())
+        customBody.addView(cbUseCustom, wrapLp(dp(8f)))
         val etCustomIp = inlineField(customBody, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
         val btnSaveCustom = actionButton("保存自定义参数", "#E6F4EA", "#1E8E3E", "#137333")
         customBody.addView(btnSaveCustom, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { setMargins(0, dp(12f), 0, 0) })
-        customCard.addView(customBody, LinearLayout.LayoutParams(
+        customSection.addView(customBody, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         bindFold(tvFoldCustom, customBody, "自定义放行参数", "自定义放行参数 · 已展开", "#00897B")
-        root.addView(customCard, cardLp())
+        root.addView(ruleCard, cardLp())
 
         // ④ 总开关：大字号 + 整卡可点 + 颜色随状态变化
         switchCard = LinearLayout(this).apply {
