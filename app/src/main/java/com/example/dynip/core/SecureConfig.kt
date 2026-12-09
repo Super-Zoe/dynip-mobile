@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import android.content.SharedPreferences
+import org.json.JSONObject
 
 /**
  * 所有密钥与配置存加密 SharedPreferences（AES256/GCM，密钥在 Android Keystore）。
@@ -92,6 +93,30 @@ class SecureConfig(context: Context) {
 
     fun clearAll() = prefs.edit().clear().apply()
 
+    /** 导出全部配置为 JSON 文本（明文仅在内存，交给备份模块加密后再落盘） */
+    fun exportJson(): String = JSONObject().apply {
+        ALL_KEYS.forEach { put(it, prefs.getString(it, "") ?: "") }
+    }.toString()
+
+    /**
+     * 从 JSON 原子导入全部配置。只认白名单字段，缺失字段保留原值。
+     * @return 实际写入的字段数；格式错误返回 -1（不写入任何字段）。
+     */
+    fun importJson(json: String): Int {
+        val obj = try { JSONObject(json) } catch (_: Exception) { return -1 }
+        val edit = prefs.edit()
+        var count = 0
+        ALL_KEYS.forEach { key ->
+            if (obj.has(key) && obj.get(key) is String) {
+                edit.putString(key, obj.getString(key))
+                count++
+            }
+        }
+        if (count == 0) return -1
+        edit.commit()
+        return count
+    }
+
     companion object {
         private const val K_TC_ID = "tc_secret_id"
         private const val K_TC_KEY = "tc_secret_key"
@@ -105,5 +130,11 @@ class SecureConfig(context: Context) {
         private const val K_ALI_SITE = "ali_site_id"
         private const val K_ALI_REGION = "ali_region"
         private const val K_ESA_RULE = "esa_rule_id"
+
+        /** 备份白名单：与上面所有 K_* 一一对应，新增字段时同步加这里 */
+        private val ALL_KEYS = listOf(
+            K_TC_ID, K_TC_KEY, K_TC_REGION, K_LH_INSTANCE, K_LH_PORTS, K_LH_PROTOCOL,
+            K_EO_ZONE, K_ALI_AK, K_ALI_SK, K_ALI_SITE, K_ALI_REGION, K_ESA_RULE
+        )
     }
 }
