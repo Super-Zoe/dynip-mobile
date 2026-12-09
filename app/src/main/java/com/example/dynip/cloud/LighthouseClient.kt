@@ -35,12 +35,13 @@ class LighthouseClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 拉取当前 IP 的 /32 规则是否已存在。
-     * 按「描述前缀 + CIDR」判断，不要求描述精确相等——端口配置变化或云端
+     * 拉取当前 IP + 指定协议的 /32 规则是否已存在。
+     * 按「描述前缀 + CIDR + 协议」判断，不要求描述精确相等——端口配置变化或云端
      * 对描述做规范化时，精确匹配会漏判并导致重复新增（FirewallRulesExist）。
+     * 加上协议维度：切换 TCP/UDP 后不会把另一协议的旧规则误当成"已存在"而跳过新增。
      * 返回云端真实 Rule，供上层回填描述，保证关闭时能精确删除。
      */
-    private fun findOurRule(ip: String): Rule? {
+    private fun findOurRule(ip: String, protocol: String): Rule? {
         var offset = 0
         var total: Int
         val targetCidr = "$ip/32"
@@ -53,9 +54,10 @@ class LighthouseClient(private val cfg: SecureConfig) {
                 val d = o.optString("FirewallRuleDescription", "")
                 if (!d.startsWith(RuleState.LH_PREFIX)) continue
                 val cidr = o.optString("CidrBlock", "")
-                if (cidr == targetCidr) {
+                val proto = o.optString("Protocol", "TCP")
+                if (cidr == targetCidr && proto.equals(protocol, ignoreCase = true)) {
                     return Rule(
-                        o.optString("Protocol", "TCP"),
+                        proto,
                         o.optString("Port", ""),
                         cidr,
                         o.optString("Action", "ACCEPT"),
@@ -72,17 +74,19 @@ class LighthouseClient(private val cfg: SecureConfig) {
 
     /** 开启：确保规则存在。返回 (cidr, desc) 供状态记录 */
     fun add(ip: String): Pair<String, String> {
-        val desc = "${RuleState.LH_PREFIX}${cfg.lhPorts.replace(",", "_")}".take(64)
+        val protocol = cfg.lhProtocol.trim().ifBlank { "TCP" }
+        // 描述内嵌入协议，使 TCP/UDP 规则各自可精确识别与删除
+        val desc = "${RuleState.LH_PREFIX}${protocol}_${cfg.lhPorts.replace(",", "_")}".take(64)
         val cidr = "$ip/32"
-        findOurRule(ip)?.let { existing ->
-            // 回填云端真实描述：关闭时用它精确匹配删除，避免端口变更导致删不掉
-            L.d("轻量规则已存在，跳过新增: $cidr（云端描述=${existing.desc}）")
+        findOurRule(ip, protocol)?.let { existing ->
+            // 回填云端真实描述：关闭时用它精确匹配删除，避免端口/协议变更导致删不掉
+            L.d("轻量规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
             return cidr to existing.desc
         }
-        val rule = Rule("TCP", cfg.lhPorts, cidr, "ACCEPT", desc)
+        val rule = Rule(protocol, cfg.lhPorts, cidr, "ACCEPT", desc)
         val payload = buildCreatePayload(rule)
         call("CreateFirewallRules", payload)
-        L.d("轻量规则已新增: $cidr $desc")
+        L.d("轻量规则已新增: $cidr $protocol $desc")
         return cidr to desc
     }
 

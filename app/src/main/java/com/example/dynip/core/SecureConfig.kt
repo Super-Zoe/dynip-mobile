@@ -44,6 +44,11 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_LH_PORTS, "22") ?: "22"
         set(v) = prefs.edit().putString(K_LH_PORTS, v).apply()
 
+    /** 轻量防火墙放行规则的传输协议：TCP 或 UDP，默认 TCP */
+    var lhProtocol: String
+        get() = prefs.getString(K_LH_PROTOCOL, "TCP") ?: "TCP"
+        set(v) = prefs.edit().putString(K_LH_PROTOCOL, v).apply()
+
     var eoZoneId: String
         get() = prefs.getString(K_EO_ZONE, "") ?: ""
         set(v) = prefs.edit().putString(K_EO_ZONE, v).apply()
@@ -93,6 +98,7 @@ class SecureConfig(context: Context) {
         private const val K_TC_REGION = "tc_region"
         private const val K_LH_INSTANCE = "lh_instance_id"
         private const val K_LH_PORTS = "lh_ports"
+        private const val K_LH_PROTOCOL = "lh_protocol"
         private const val K_EO_ZONE = "eo_zone_id"
         private const val K_ALI_AK = "ali_ak"
         private const val K_ALI_SK = "ali_sk"
