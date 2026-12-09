@@ -17,7 +17,16 @@
 - **要管理的云**：轻量防火墙 / 腾讯云EdgeOne / 阿里云 ESA 三项垂直左对齐
 - **状态 / 运行日志**：显示已放行的 IP 与每处云的执行过程
 
-> 用真机截图替换：把截图存为 `docs/app-ui.png`，并把上面的引用路径改成 `docs/app-ui.png` 即可。
+### 配置密钥页
+
+![DynIP Mobile 配置密钥页](docs/app-settings.svg)
+
+- **分区卡片**：腾讯云轻量 / EdgeOne / 阿里云 ESA / 提示 / 操作按钮各自独立成卡，浅色背景 + 浅色描边，风格统一、对比柔和
+- **必填项**：带 `*` 的标签加粗显示，按启用的云填写即可（Region、端口等有默认值，不标必填）
+- **传输协议**：轻量放行规则支持 **TCP / UDP 切换**（默认 TCP），仅作用于腾讯云轻量防火墙；切换后新规则按所选协议创建
+- 密钥全程明文显示便于核对，仍只加密存于本机
+
+> 用真机截图替换：把截图存为 `docs/app-ui.png` / `docs/app-settings.png`，并把上面的引用路径改成对应 `.png` 即可（请先打码，避免暴露真实 IP / 密钥）。
 
 ---
 
@@ -165,7 +174,7 @@ Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根�
 ## 五、使用
 
 1. 安装 APK → 打开 App → 点「配置密钥」填入：
-   - 腾讯云 SecretId / SecretKey / Region / 轻量实例 ID / 放行端口 / EO Zone ID
+   - 腾讯云 SecretId / SecretKey / Region / 轻量实例 ID / 放行端口 / 传输协议（TCP 或 UDP，默认 TCP）/ EO Zone ID
    - 阿里云 AccessKey ID / Secret / SiteId / Region
 2. 回到主页，顶部会显示当前公网 IP；勾选要管理的云（轻量与 ESA 默认勾选，EO 默认不勾选）
 3. 点击醒目的「临时放行总开关」→ 观察日志，三处各自成功后状态变为「已放行 <IP>」
