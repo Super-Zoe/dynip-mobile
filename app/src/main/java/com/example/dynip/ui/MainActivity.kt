@@ -42,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exportLauncher: androidx.activity.result.ActivityResultLauncher<String>
     private lateinit var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private var busy = false
+    private var ipRefreshSeq = 0
 
     /** dp 换算：避免裸像素在高密度屏上被压缩，与配置页尺寸一致 */
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
@@ -134,7 +135,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER
             setPadding(dp(8f), dp(2f), dp(8f), dp(2f))
             isClickable = true
-            setOnClickListener { refreshPublicIp() }
+            setOnClickListener { refreshPublicIp(showFeedback = true) }
         }
         ruleCard.addView(tvIpLabel, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -145,7 +146,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#1557B0"))
             gravity = Gravity.CENTER
             isClickable = true
-            setOnClickListener { refreshPublicIp() }
+            setOnClickListener { refreshPublicIp(showFeedback = true) }
         }
         ruleCard.addView(tvIp, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
@@ -247,16 +248,14 @@ class MainActivity : AppCompatActivity() {
         logCard.addView(tvLog, wrapLp())
         root.addView(logCard, cardLp())
 
-        // ⑤ 配置备份：入口已移到按钮行「配置备份」，本卡默认收起，展开后保留密码框与导出/导入
+        // ⑤ 配置备份：整卡默认隐藏，只有点按钮后才弹出；内容保留密码框与导出/导入
         val backupCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg("#F3F0FF", "#D8CEF5")
             setPadding(dp(20f), dp(14f), dp(20f), dp(18f))
-        }
-        val backupBody = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
+        val backupBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         backupBody.addView(dottedTitle("配置备份（密码加密）", "#7B1FA2"), titleLp())
         backupBody.addView(TextView(this).apply {
             text = "备份密码"
@@ -336,8 +335,9 @@ class MainActivity : AppCompatActivity() {
                 val r = if (turnOn) engine.enable(cbLh.isChecked, cbEo.isChecked, cbEsa.isChecked) else engine.disable()
                 Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_LONG).show()
                 refreshPublicIp()
+                // 按钮状态只跟随真实落盘状态，不用「操作是否全部成功」覆盖：
+                // enable 部分云失败仍已 state.save(enabled=true)，disable 空状态早退仍为 OFF。
                 refreshStatus()
-                renderToggle(r.ok)
                 busy = false
                 btnToggle.isEnabled = true
             }
@@ -345,13 +345,13 @@ class MainActivity : AppCompatActivity() {
 
         btnSettings.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         btnClearLog.setOnClickListener { L.clear() }
-        // 「配置备份」按钮兼作展开/收起入口；无箭头符号，用底色深浅区分展开态
+        // 「配置备份」按钮兼作弹出/收起入口；无箭头符号，用底色深浅区分展开态
         btnBackup.setOnClickListener {
-            val expand = backupBody.visibility == View.GONE
-            backupBody.visibility = if (expand) View.VISIBLE else View.GONE
+            val expand = backupCard.visibility == View.GONE
+            backupCard.visibility = if (expand) View.VISIBLE else View.GONE
             renderBackupButton(expand)
-            btnBackup.contentDescription = if (expand) "配置备份，点击收起" else "配置备份，点击展开"
-            if (expand) scroll.post { scroll.smoothScrollTo(0, backupCard.top) }
+            btnBackup.contentDescription = if (expand) "配置备份，点击收起" else "配置备份，点击弹出"
+            if (expand) backupCard.post { scroll.smoothScrollTo(0, backupCard.top) }
         }
         renderBackupButton(false)
         btnExport.setOnClickListener { exportLauncher.launch("dynip-backup.txt") }
@@ -371,22 +371,38 @@ class MainActivity : AppCompatActivity() {
         tvIpLabel.text = if (cfg.useCustomIp) "自定义IP" else "公网IP"
     }
 
-    /** 自定义开启且 IP 合法时显示手填 IP，否则自动获取公网 IP */
-    private fun refreshPublicIp() {
+    /**
+     * 刷新当前 IP：自定义模式重新读取手填 IP，公网模式重新请求网络。
+     * showFeedback=true 用于点击 IP/标注，给出刷新中与结果提示；其他自动刷新保持安静。
+     */
+    private fun refreshPublicIp(showFeedback: Boolean = false) {
         updateIpLabel()
-        if (cfg.useCustomIp && IpFetcher.isValidIPv4(cfg.customIp)) {
-            tvIp.text = cfg.customIp.trim()
+        val seq = ++ipRefreshSeq
+        if (cfg.useCustomIp) {
+            val ip = cfg.customIp.trim()
+            if (IpFetcher.isValidIPv4(ip)) {
+                tvIp.text = ip
+                if (showFeedback) Toast.makeText(this, "已刷新自定义 IP", Toast.LENGTH_SHORT).show()
+            } else {
+                tvIp.text = "自定义 IP 无效"
+                if (showFeedback) Toast.makeText(this, "请先填写合法的 IPv4 地址", Toast.LENGTH_SHORT).show()
+            }
             return
         }
+
+        tvIp.text = "刷新中…"
         lifecycleScope.launch {
             val ip = withContext(Dispatchers.IO) {
                 try { IpFetcher.fetch() } catch (e: Exception) { null }
             }
+            if (seq != ipRefreshSeq) return@launch // 过期请求不覆盖最新一次点击的结果
             if (ip == null) {
-                tvIp.text = "获取失败，点击「公网IP」重试"
+                tvIp.text = "获取失败，点击重试"
+                if (showFeedback) Toast.makeText(this@MainActivity, "刷新失败，请重试", Toast.LENGTH_SHORT).show()
             } else {
                 tvIp.text = ip
                 L.d("界面显示公网 IP: $ip")
+                if (showFeedback) Toast.makeText(this@MainActivity, "已刷新公网 IP", Toast.LENGTH_SHORT).show()
             }
         }
     }
