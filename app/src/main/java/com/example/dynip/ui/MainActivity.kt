@@ -188,7 +188,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
         ruleCard.addView(cbUseCustom, wrapLp(10f))
-        val etCustomIp = inlineField(ruleCard, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
+        val etCustomIp = inlineField(ruleCard, "IP 地址", cfg.customIp, "留空则使用自动获取的公网 IP")
         root.addView(ruleCard, cardLp())
 
         // ② 放行范围：三云勾选垂直排列、统一左对齐
