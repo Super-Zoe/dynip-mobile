@@ -228,7 +228,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 14f
             setPadding(dp(8f), dp(4f), 0, dp(4f))
         }
-        customBody.addView(cbUseCustom, wrapLp(dp(8f)))
+        customBody.addView(cbUseCustom, wrapLp(8f))
         val etCustomIp = inlineField(customBody, "IP 地址（如 203.0.113.10）", cfg.customIp, "留空则使用自动获取的公网 IP")
         val btnSaveCustom = actionButton("保存自定义参数", "#E6F4EA", "#1E8E3E", "#137333")
         customBody.addView(btnSaveCustom, LinearLayout.LayoutParams(
