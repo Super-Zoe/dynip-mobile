@@ -196,15 +196,6 @@ class MainActivity : AppCompatActivity() {
         ).apply { setMargins(0, dp(10f), 0, dp(4f)) })
         ruleCard.addView(protoRow, wrapLp())
 
-        val cbUseCustom = CheckBox(this).apply {
-            text = "使用自定义 IP"
-            isChecked = cfg.useCustomIp
-            textSize = 14f
-            setPadding(dp(8f), dp(4f), 0, dp(4f))
-        }
-        ruleCard.addView(cbUseCustom, wrapLp(10f))
-        // 删除「IP 地址」标签文字，仅保留输入框与 hint
-        val etCustomIp = inlineField(ruleCard, "", cfg.customIp, "留空则使用自动获取的公网 IP", showLabel = false)
         // 自动跟随当前出口协议：默认开启，IP 显示与轻量规则共用同一判定；自定义 IP 模式下自动失效
         cbFollowEgress = CheckBox(this).apply {
             text = "自动跟随当前出口协议"
@@ -218,6 +209,16 @@ class MainActivity : AppCompatActivity() {
             L.n("自动跟随当前出口协议已${if (checked) "开启" else "关闭"}")
             refreshPublicIp()
         }
+
+        val cbUseCustom = CheckBox(this).apply {
+            text = "使用自定义 IP"
+            isChecked = cfg.useCustomIp
+            textSize = 14f
+            setPadding(dp(8f), dp(4f), 0, dp(4f))
+        }
+        ruleCard.addView(cbUseCustom, wrapLp(10f))
+        // 删除「IP 地址」标签文字，仅保留输入框与 hint
+        val etCustomIp = inlineField(ruleCard, "", cfg.customIp, "留空则使用自动获取的公网 IP", showLabel = false)
         root.addView(ruleCard, cardLp())
 
         // ② 放行范围：无标题，卡片内左右两栏；左侧三云选项纵向靠左，右侧圆形按钮垂直居中、右对齐
