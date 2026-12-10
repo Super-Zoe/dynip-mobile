@@ -29,16 +29,26 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             val useCustom = cfg.useCustomIp
             L.i("=== 开启：放行${if (useCustom) "自定义 IP" else "当前公网 IP"} ===")
-            // 自定义开启时只用手填 IPv4；关闭时自动获取 IPv4+IPv6 双栈
+            // 自定义开启时只用手填 IPv4；否则自动获取 IPv4+IPv6 双栈
             val ipSet: IpFetcher.IpSet
             if (useCustom) {
                 ipSet = IpFetcher.IpSet(cfg.customIp.trim(), null)
             } else {
                 ipSet = IpFetcher.fetch(cfg)
             }
-            val ip = ipSet.v4 ?: ipSet.v6 ?: throw RuntimeException("未获取到任何公网 IP")
-            val ip6 = if (useCustom) null else ipSet.v6
-            L.i("${if (useCustom) "自定义 IP" else "当前公网 IP"}: $ip${if (ip6 != null) " / IPv6: $ip6" else ""}")
+            val v4 = ipSet.v4
+            val v6 = if (useCustom) null else ipSet.v6?.let { IpFetcher.normalizeIPv6(it) }?.takeIf { !it.isNullOrBlank() }
+            // 出口协议判定：有 IPv6 就跟 IPv6，否则回退 IPv4；自定义 IP 固定按 IPv4
+            val egress = if (useCustom) {
+                IpFetcher.Egress("IPv4", cfg.customIp.trim())
+            } else {
+                IpFetcher.chooseEgress(ipSet) ?: throw RuntimeException("未获取到任何公网 IP")
+            }
+            val follow = cfg.followEgressIp && !useCustom
+            // 没有 IPv4 时无论开关状态都必须走 IPv6，否则轻量会拿 IPv6 去拼 /32
+            val lhFollow = follow || v4.isNullOrBlank()
+            cfg.lastEgressProtocol = egress.protocol
+            L.i("当前出口协议: ${egress.protocol} → ${egress.ip}${if (follow) "（自动跟随已开启）" else "（自动跟随已关闭）"}")
 
             var cidr = ""; var lhDesc = ""; var lhCidr6 = ""; var lhDesc6 = ""
             var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
@@ -46,40 +56,101 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             if (useLh) {
                 try {
-                    val r = LighthouseClient(cfg).add(ip, ip6)
+                    val r = LighthouseClient(cfg).add(v4.orEmpty(), v6, lhFollow)
                     r.v4?.let { cidr = it.cidr; lhDesc = it.desc }
                     r.v6?.let { lhCidr6 = it.cidr; lhDesc6 = it.desc }
                 } catch (e: Exception) { errors.add("轻量: ${e.message}"); L.e("轻量失败: ${e.message}") }
             }
             if (useEo) {
                 try {
-                    val ips = listOfNotNull(ip, ip6)
+                    // EO 官方支持双栈，仍写入全部地址；去重避免纯 IPv6 出口时重复下发同一地址
+                    val ips = if (useCustom) listOf(egress.ip) else listOfNotNull(v4, v6).distinct()
                     eoName = EdgeOneClient(cfg).add(ips)
                 } catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
             }
             if (useEsa) {
                 try {
-                    val snap = EsaClient(cfg).add(ip, ip6)
+                    // ESA 实现保持原样：单值规则优先写 IPv6，否则写 IPv4
+                    val snap = EsaClient(cfg).add(v4.orEmpty(), v6)
                     esaId = snap.ruleId; esaOriginalConfig = snap.originalConfig
                 } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
             }
 
             state.save(RuleState.State(
-                enabled = true, ip = ip,
+                enabled = true, ip = egress.ip, egressProtocol = egress.protocol,
                 lhCidr = cidr, lhDesc = lhDesc,
                 lhCidr6 = lhCidr6, lhDesc6 = lhDesc6,
                 eoRuleName = eoName, esaRuleId = esaId,
                 esaOriginalConfig = esaOriginalConfig
             ))
 
-            val ipDesc = if (ip6 != null) "$ip / $ip6" else ip
+            val ipDesc = "${egress.protocol} ${egress.ip}"
             val msg = if (errors.isEmpty()) "已放行 $ipDesc（轻量/EO/ESA 全部成功）"
-                      else "部分成功，IP=$ipDesc；失败: ${errors.joinToString("; ")}"
+                      else "部分成功，出口=$ipDesc；失败: ${errors.joinToString("; ")}"
             L.i(msg)
             Result(errors.isEmpty(), msg)
         } catch (e: Exception) {
             L.e("开启异常: ${e.message}")
             Result(false, "开启失败: ${e.message}")
+        }
+    }
+
+    /**
+     * 已开启状态下探测到出口协议/地址切换：只重建轻量规则，EO/ESA 规则保持不动。
+     * 先删除状态里记录的旧规则（不管当前是否勾选轻量，避免残留），再按新出口单值写入；
+     * 探测不到 IPv6 时 egress 已是 IPv4，此处自然回退到 IPv4 /32。
+     */
+    suspend fun reapplyLh(ipSet: IpFetcher.IpSet, egress: IpFetcher.Egress): Result = withContext(Dispatchers.IO) {
+        try {
+            val s = state.load()
+            if (!s.enabled) return@withContext Result(true, "当前未开启，无需更新轻量规则")
+            if (s.egressProtocol == egress.protocol && s.ip == egress.ip) {
+                return@withContext Result(true, "出口协议与地址未变化")
+            }
+            L.i("=== 出口协议切换: ${s.egressProtocol.ifBlank { "未知" }} ${s.ip} → ${egress.protocol} ${egress.ip}，重建轻量规则 ===")
+            val errors = mutableListOf<String>()
+            val lh = LighthouseClient(cfg)
+
+            if (s.lhCidr.isNotBlank()) {
+                try { lh.remove(s.lhCidr, s.lhDesc) }
+                catch (e: Exception) { errors.add("删旧IPv4: ${e.message}"); L.e("轻量旧 IPv4 删除失败: ${e.message}") }
+            }
+            if (s.lhCidr6.isNotBlank()) {
+                try { lh.remove(s.lhCidr6, s.lhDesc6) }
+                catch (e: Exception) { errors.add("删旧IPv6: ${e.message}"); L.e("轻量旧 IPv6 删除失败: ${e.message}") }
+            }
+
+            var newCidr = ""; var newDesc = ""; var newCidr6 = ""; var newDesc6 = ""
+            if (cfg.useLh) {
+                try {
+                    val v6 = if (egress.protocol == "IPv6") egress.ip else null
+                    val r = lh.add(ipSet.v4.orEmpty(), v6, followEgress = true)
+                    r.v4?.let { newCidr = it.cidr; newDesc = it.desc }
+                    r.v6?.let { newCidr6 = it.cidr; newDesc6 = it.desc }
+                } catch (e: Exception) { errors.add("写新规则: ${e.message}"); L.e("轻量新规则写入失败: ${e.message}") }
+            } else {
+                L.n("轻量未被勾选，仅清除旧规则，不新增")
+            }
+
+            // 只有新规则确实落地（或轻量未勾选）才推进状态；否则保留旧状态，
+            // 界面会把 lastEgressProtocol 退回旧值，下次刷新可重试，避免旧规则失控。
+            val writeOk = !cfg.useLh || newCidr.isNotBlank() || newCidr6.isNotBlank()
+            if (writeOk) {
+                state.save(s.copy(
+                    ip = egress.ip, egressProtocol = egress.protocol,
+                    lhCidr = newCidr, lhDesc = newDesc,
+                    lhCidr6 = newCidr6, lhDesc6 = newDesc6
+                ))
+            } else {
+                L.e("轻量新规则未写入，保留旧放行状态，下次刷新重试")
+            }
+            val msg = if (writeOk) "轻量已跟随出口切换为 ${egress.protocol} ${egress.ip}"
+                      else "轻量跟随出口切换失败: ${errors.joinToString("; ")}"
+            L.i(msg)
+            Result(writeOk, msg)
+        } catch (e: Exception) {
+            L.e("出口协议切换处理异常: ${e.message}")
+            Result(false, "更新轻量规则失败: ${e.message}")
         }
     }
 

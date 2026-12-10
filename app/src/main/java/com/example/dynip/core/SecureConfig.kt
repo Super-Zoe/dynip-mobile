@@ -56,6 +56,21 @@ class SecureConfig(context: Context) {
         get() = (prefs.getString(K_USE_ESA, "1") ?: "1") == "1"
         set(v) = prefs.edit().putString(K_USE_ESA, if (v) "1" else "0").apply()
 
+    /**
+     * 自动跟随当前出口协议（默认开启）。
+     * 开启：公网 IP 只显示当前出口协议对应的单个地址；轻量防火墙也只写这一种协议。
+     * 关闭：恢复旧行为——公网 IP 同时显示 v4/v6，轻量防火墙始终写 IPv4。
+     * 使用自定义 IP 时该开关不生效（自定义 IP 仅支持 IPv4），按 IPv4 处理。
+     */
+    var followEgressIp: Boolean
+        get() = (prefs.getString(K_FOLLOW_EGRESS, "1") ?: "1") == "1"
+        set(v) = prefs.edit().putString(K_FOLLOW_EGRESS, if (v) "1" else "0").apply()
+
+    /** 最近一次探测到的出口协议（IPv4 / IPv6 / 空），用于识别协议切换，不进备份白名单 */
+    var lastEgressProtocol: String
+        get() = prefs.getString(K_LAST_EGRESS_PROTOCOL, "") ?: ""
+        set(v) = prefs.edit().putString(K_LAST_EGRESS_PROTOCOL, v).apply()
+
     /** 最近一次成功获取的公网 IP，仅用于界面失败回退，不进备份白名单 */
     var lastPublicIp: String
         get() = prefs.getString(K_LAST_PUBLIC_IP, "") ?: ""
@@ -188,6 +203,8 @@ class SecureConfig(context: Context) {
         private const val K_USE_LH = "use_lh"
         private const val K_USE_EO = "use_eo"
         private const val K_USE_ESA = "use_esa"
+        private const val K_FOLLOW_EGRESS = "follow_egress_ip"
+        private const val K_LAST_EGRESS_PROTOCOL = "last_egress_protocol"
         private const val K_LAST_PUBLIC_IP = "last_public_ip"
         private const val K_LAST_PUBLIC_IP_V6 = "last_public_ip_v6"
         private const val K_LAST_PUBLIC_IP_AT = "last_public_ip_at"
@@ -210,7 +227,7 @@ class SecureConfig(context: Context) {
 
         /** 备份白名单：保留旧自定义端口/协议键以兼容还原，导入后会立即迁移并清除 */
         private val ALL_KEYS = listOf(
-            K_USE_LH, K_USE_EO, K_USE_ESA,
+            K_USE_LH, K_USE_EO, K_USE_ESA, K_FOLLOW_EGRESS,
             K_TC_ID, K_TC_KEY, K_TC_REGION, K_LH_INSTANCE, K_LH_PORTS, K_LH_PROTOCOL,
             K_USE_CUSTOM_IP, K_CUSTOM_IP, K_CUSTOM_PORTS, K_CUSTOM_PROTOCOL,
             K_EO_ZONE, K_ALI_AK, K_ALI_SK, K_ALI_SITE, K_ALI_REGION, K_ESA_RULE

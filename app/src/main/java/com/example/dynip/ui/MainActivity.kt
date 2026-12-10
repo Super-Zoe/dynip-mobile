@@ -39,11 +39,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var cbLh: CheckBox
     private lateinit var cbEo: CheckBox
     private lateinit var cbEsa: CheckBox
+    private lateinit var cbFollowEgress: CheckBox
     private lateinit var etBackupPwd: EditText
     private lateinit var exportLauncher: androidx.activity.result.ActivityResultLauncher<String>
     private lateinit var importLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>
     private var busy = false
     private var ipRefreshSeq = 0
+    /** 当前展示的出口协议，仅用于 IP 标注；开启自动跟随时显示 */
+    private var currentEgressProtocol: String = ""
 
     /** dp 换算：避免裸像素在高密度屏上被压缩，与配置页尺寸一致 */
     private fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
@@ -202,6 +205,19 @@ class MainActivity : AppCompatActivity() {
         ruleCard.addView(cbUseCustom, wrapLp(10f))
         // 删除「IP 地址」标签文字，仅保留输入框与 hint
         val etCustomIp = inlineField(ruleCard, "", cfg.customIp, "留空则使用自动获取的公网 IP", showLabel = false)
+        // 自动跟随当前出口协议：默认开启，IP 显示与轻量规则共用同一判定；自定义 IP 模式下自动失效
+        cbFollowEgress = CheckBox(this).apply {
+            text = "自动跟随当前出口协议"
+            isChecked = cfg.followEgressIp
+            textSize = 14f
+            setPadding(dp(8f), dp(4f), 0, dp(4f))
+        }
+        ruleCard.addView(cbFollowEgress, wrapLp(10f))
+        cbFollowEgress.setOnCheckedChangeListener { _, checked ->
+            cfg.followEgressIp = checked
+            L.n("自动跟随当前出口协议已${if (checked) "开启" else "关闭"}")
+            refreshPublicIp()
+        }
         root.addView(ruleCard, cardLp())
 
         // ② 放行范围：无标题，卡片内左右两栏；左侧三云选项纵向靠左，右侧圆形按钮垂直居中、右对齐
@@ -405,19 +421,31 @@ class MainActivity : AppCompatActivity() {
         refreshPublicIp()
     }
 
-    /** IP 标注跟随「使用自定义 IP」复选框状态，点击标注/IP 均触发刷新 */
+    /**
+     * IP 标注：自定义 IP 优先；公网模式下开启自动跟随时附带当前协议，
+     * 让用户一眼看出显示的 IPv6/IPv4 与轻量写入的协议一致。
+     */
     private fun updateIpLabel() {
-        tvIpLabel.text = if (cfg.useCustomIp) "自定义IP" else "公网IP"
+        tvIpLabel.text = when {
+            cfg.useCustomIp -> "自定义IP"
+            cfg.followEgressIp && currentEgressProtocol.isNotBlank() -> "公网IP · $currentEgressProtocol"
+            else -> "公网IP"
+        }
     }
 
     /**
      * 刷新当前 IP：自定义模式重新读取手填 IP，公网模式重新请求网络。
-     * showFeedback=true 用于点击 IP/标注，给出刷新中与结果提示；其他自动刷新保持安静。
+     * 自动跟随开启：只显示当前出口协议对应的单个地址（IPv6 优先，探测不到则 IPv4），
+     * 且探测到协议/地址切换时，若正在放行则同步重建轻量规则。
+     * 自动跟随关闭：恢复旧的双栈显示（v4 一行、v6 一行），轻量始终写 IPv4。
      */
     private fun refreshPublicIp(showFeedback: Boolean = false) {
         updateIpLabel()
         val seq = ++ipRefreshSeq
         if (cfg.useCustomIp) {
+            currentEgressProtocol = "IPv4"
+            cfg.lastEgressProtocol = "IPv4"
+            updateIpLabel()
             val ip = cfg.customIp.trim()
             if (IpFetcher.isValidIPv4(ip)) {
                 tvIp.text = ip
@@ -442,19 +470,49 @@ class MainActivity : AppCompatActivity() {
                 tvIp.text = "获取失败，点击重试"
                 tvIp.textSize = 26f
                 if (showFeedback) Toast.makeText(this@MainActivity, "刷新失败，请重试", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+
+            val egress = IpFetcher.chooseEgress(result.ipSet)
+            val follow = cfg.followEgressIp
+            val previousProtocol = cfg.lastEgressProtocol
+            currentEgressProtocol = if (follow) egress?.protocol.orEmpty() else ""
+            val protocolChanged = follow && egress != null && previousProtocol != egress.protocol
+            if (follow && egress != null) cfg.lastEgressProtocol = egress.protocol
+            updateIpLabel()
+
+            val shown = if (follow && egress != null) {
+                egress.ip
             } else {
-                val shown = when {
+                when {
                     result.ipSet.v6 != null && result.ipSet.v4 != null ->
                         "${result.ipSet.v4}\n${result.ipSet.v6}"
                     else -> result.display
                 }
-                tvIp.text = shown
-                tvIp.textSize = if (shown.contains("\n")) 19f else 26f
-                L.d("界面显示公网 IP: ${result.display}（v4=${result.ipSet.v4} v6=${result.ipSet.v6}，来源 ${result.source}）")
-                if (showFeedback) {
-                    val tip = if (result.fromCache) "当前显示上次获取的 IP" else "已刷新公网 IP"
-                    Toast.makeText(this@MainActivity, tip, Toast.LENGTH_SHORT).show()
+            }
+            tvIp.text = shown
+            tvIp.textSize = if (shown.contains("\n")) 19f else 26f
+            L.d("界面显示公网 IP: $shown（v4=${result.ipSet.v4} v6=${result.ipSet.v6}，来源 ${result.source}，跟随=${if (follow) (egress?.protocol ?: "无结果") else "关闭"}）")
+            if (showFeedback) {
+                val tip = when {
+                    result.fromCache -> "当前显示上次获取的 IP"
+                    follow && egress != null -> "已刷新公网 IP（${egress.protocol}）"
+                    else -> "已刷新公网 IP"
                 }
+                Toast.makeText(this@MainActivity, tip, Toast.LENGTH_SHORT).show()
+            }
+
+            // 协议切换的更新逻辑：已放行时只重建轻量规则，EO/ESA 不动；
+            // busy 期间（用户正在开关）不抢跑，下一次刷新会再判定。
+            if (protocolChanged && egress != null && state.load().enabled && !busy) {
+                busy = true
+                renderToggle()
+                val r = engine.reapplyLh(result.ipSet, egress)
+                // 重建失败时回退协议标记，下次刷新会再试，避免旧规则残留且不再更新
+                if (!r.ok) cfg.lastEgressProtocol = previousProtocol
+                Toast.makeText(this@MainActivity, r.message, Toast.LENGTH_SHORT).show()
+                busy = false
+                renderToggle()
             }
         }
     }

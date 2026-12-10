@@ -35,16 +35,15 @@ class LighthouseClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 拉取当前 IP + 指定协议的 /32 规则是否已存在。
+     * 查询指定 CIDR + 协议的规则是否已存在。
      * 按「描述前缀 + CIDR + 协议」判断，不要求描述精确相等——端口配置变化或云端
      * 对描述做规范化时，精确匹配会漏判并导致重复新增（FirewallRulesExist）。
      * 加上协议维度：切换 TCP/UDP 后不会把另一协议的旧规则误当成"已存在"而跳过新增。
      * 返回云端真实 Rule，供上层回填描述，保证关闭时能精确删除。
      */
-    private fun findOurRule(ip: String, protocol: String, prefix: Int = 32): Rule? {
+    private fun findOurRule(targetCidr: String, protocol: String): Rule? {
         var offset = 0
         var total: Int
-        val targetCidr = "$ip/$prefix"
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
@@ -53,13 +52,13 @@ class LighthouseClient(private val cfg: SecureConfig) {
                 val o = rules.getJSONObject(i)
                 val d = o.optString("FirewallRuleDescription", "")
                 if (!d.startsWith(RuleState.LH_PREFIX)) continue
-                val cidr = o.optString("CidrBlock", "")
+                val cloudCidr = o.optString("CidrBlock", "")
                 val proto = o.optString("Protocol", "TCP")
-                if (cidr == targetCidr && proto.equals(protocol, ignoreCase = true)) {
+                if (cloudCidr == targetCidr && proto.equals(protocol, ignoreCase = true)) {
                     return Rule(
                         proto,
                         o.optString("Port", ""),
-                        cidr,
+                        cloudCidr,
                         o.optString("Action", "ACCEPT"),
                         d
                     )
@@ -76,36 +75,56 @@ class LighthouseClient(private val cfg: SecureConfig) {
     data class AddedRules(val v4: AddedRule?, val v6: AddedRule?)
 
     /**
-     * 开启：确保 IPv4(/32) 规则存在。返回规则供状态记录。
+     * 开启：参考 ESA，“自动跟随当前出口协议”开启时只写当前出口协议的单个地址；
+     * 关闭时沿用旧行为，始终写 IPv4 /32。
      *
-     * 【v2.21 修复】轻量应用服务器官方不支持 IPv6，CreateFirewallRules 会直接拒绝
-     * IPv6 CIDR（实测 InvalidParameterValue: xxx/128 specified in CidrBlock is not valid）。
-     * 因此不再尝试创建 IPv6 规则，避免每次放行都报"部分成功"。
-     * IPv6 放行由 EdgeOne 与 ESA 承担（两者官方均支持 IPv6）。
+     * 【v2.23】官方文档（管理实例防火墙，2026-01-27）已说明轻量防火墙来源支持
+     * “单个 IPv6 地址 / IPv6 地址范围”，协议支持 ICMPv6；历史实测 /128 被拒可能
+     * 源于实例未开启 IPv6 或格式校验差异。因此这里做三级兼容：
+     *   1) 先试 <IPv6>/128（最小授权，语义等同单 IP）；
+     *   2) 被拒再试裸 IPv6 地址（控制台文档示例即 FF05::B5）；
+     *   3) 两种方式都不通时记录错误并回退 IPv4 /32，不让轻量整体放行失败。
+     * 未探测到 IPv6 时直接写 IPv4 /32（探测不到 IPv6 的回退处理）。
      */
-    fun add(ip: String, ip6: String?): AddedRules {
+    fun add(ip: String, ip6: String?, followEgress: Boolean = false): AddedRules {
         // 端口/协议取"生效值"：自定义开关打开时用主页手填值，否则用配置页的值
         val protocol = cfg.effectiveProtocol.trim().ifBlank { "TCP" }
         val ports = cfg.effectivePorts.trim().ifBlank { "22" }
-        // 描述内嵌协议与协议族，使 TCP/UDP、IPv4/IPv6 规则各自可精确识别与删除
-        val desc4 = "${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}".take(64)
-        val cidr4 = "$ip/32"
+        val chosen6 = ip6?.let { IpFetcher.normalizeIPv6(it) }?.takeIf { it.isNotBlank() }
 
-        val v4 = findOurRule(ip, protocol)?.let { existing ->
-            L.n("轻量 IPv4 规则已存在，跳过新增: $cidr4 $protocol（云端描述=${existing.desc}）")
-            AddedRule(cidr4, existing.desc)
-        } ?: run {
-            val rule = Rule(protocol, ports, cidr4, "ACCEPT", desc4)
-            call("CreateFirewallRules", buildCreatePayload(rule))
-            L.n("轻量 IPv4 规则已新增: $cidr4 $protocol $desc4")
-            AddedRule(cidr4, desc4)
+        if (followEgress && chosen6 != null) {
+            for (cidr6 in listOf("$chosen6/128", chosen6)) {
+                try {
+                    val v6 = ensureRule(cidr6, protocol, ports, isV6 = true)
+                    L.n("轻量已按当前出口协议写入 IPv6 单值: $cidr6 $protocol")
+                    return AddedRules(null, v6)
+                } catch (e: Exception) {
+                    L.e("轻量 IPv6 写入失败（cidr=$cidr6）: ${e.message}")
+                }
+            }
+            L.e("轻量 IPv6 两种格式均被拒绝，回退写入 IPv4 /32: $ip")
+        } else if (chosen6 == null) {
+            L.n("未探测到 IPv6，轻量跟随出口协议回退写入 IPv4 /32: $ip")
+        } else {
+            L.n("自动跟随关闭：轻量保持 IPv4 /32；IPv6 放行由 EdgeOne / ESA 承担")
         }
 
-        // 轻量不支持 IPv6：跳过，仅在有 IPv6 时说明原因，避免静默
-        if (!ip6.isNullOrBlank()) {
-            L.n("轻量应用服务器不支持 IPv6 规则，已跳过 IPv6=$ip6；IPv6 放行由 EdgeOne / ESA 承担")
-        }
+        val v4 = ensureRule("$ip/32", protocol, ports, isV6 = false)
         return AddedRules(v4, null)
+    }
+
+    /** 确保单条规则存在：已存在则复用云端描述，否则新建；描述带 v6 后缀便于精确删除 */
+    private fun ensureRule(cidr: String, protocol: String, ports: String, isV6: Boolean): AddedRule {
+        val suffix = if (isV6) "_v6" else ""
+        val desc = ("${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}$suffix").take(64)
+        val family = if (isV6) "IPv6" else "IPv4"
+        findOurRule(cidr, protocol)?.let { existing ->
+            L.n("轻量 $family 规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
+            return AddedRule(cidr, existing.desc)
+        }
+        call("CreateFirewallRules", buildCreatePayload(Rule(protocol, ports, cidr, "ACCEPT", desc)))
+        L.n("轻量 $family 规则已新增: $cidr $protocol $desc")
+        return AddedRule(cidr, desc)
     }
 
     /** 关闭：删除记录中的那条规则 */

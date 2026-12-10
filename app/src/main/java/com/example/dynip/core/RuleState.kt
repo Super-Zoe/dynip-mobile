@@ -16,6 +16,7 @@ class RuleState(context: Context) {
     data class State(
         val enabled: Boolean = false,
         val ip: String = "",
+        val egressProtocol: String = "",  // 本次放行所跟随的出口协议（IPv4 / IPv6），用于识别协议切换
         val lhCidr: String = "",          // 轻量新增 IPv4 规则的 CidrBlock
         val lhDesc: String = "",          // 轻量新增 IPv4 规则的描述（含独立前缀）
         val lhCidr6: String = "",         // 轻量新增 IPv6 规则的 CidrBlock（无 IPv6 时为空）
@@ -42,6 +43,7 @@ class RuleState(context: Context) {
             State(
                 enabled = j.optBoolean("enabled", false),
                 ip = dec(j.optString("ip", "")),
+                egressProtocol = j.optString("egressProtocol", ""),
                 lhCidr = dec(j.optString("lhCidr", "")),
                 lhDesc = dec(j.optString("lhDesc", "")),
                 lhCidr6 = dec(j.optString("lhCidr6", "")),
@@ -59,6 +61,7 @@ class RuleState(context: Context) {
         val j = JSONObject().apply {
             put("enabled", s.enabled)
             put("ip", enc(s.ip))
+            put("egressProtocol", s.egressProtocol)
             put("lhCidr", enc(s.lhCidr))
             put("lhDesc", enc(s.lhDesc))
             put("lhCidr6", enc(s.lhCidr6))

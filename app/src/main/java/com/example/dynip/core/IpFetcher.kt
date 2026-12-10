@@ -26,6 +26,9 @@ object IpFetcher {
         val display: String get() = ipSet.v6 ?: ipSet.v4 ?: ""
     }
 
+    /** 当前出口协议与对应地址：供“自动跟随当前出口协议”显示与写入共用同一判定 */
+    data class Egress(val protocol: String, val ip: String)
+
     private val sources = listOf(
         "https://api.ipify.org",
         "https://myip.ipip.net",
@@ -80,6 +83,28 @@ object IpFetcher {
         cfg.lastPublicIpv6 = set.v6 ?: ""
         cfg.lastPublicIpAt = System.currentTimeMillis()
         return set
+    }
+
+    /**
+     * 按“自动跟随当前出口协议”从双栈结果里选唯一地址：
+     * 1. 探测到 IPv6 → 跟随 IPv6（手机流量实际访问多走 v6，与 ESA 单值规则保持一致）；
+     * 2. 探测不到 IPv6（或 IPv6 解析失败）→ 回退 IPv4；
+     * 3. 两者都拿不到 → 返回 null，由调用方报错，绝不拿旧 IP 冒充出口。
+     *
+     * fetch()/fetchForDisplay() 内已做“5 分钟内缓存 IPv6”兜底，这里只负责最终选择。
+     */
+    fun chooseEgress(set: IpSet): Egress? {
+        val v6 = set.v6?.let { normalizeIPv6(it) }
+        if (!v6.isNullOrBlank()) {
+            L.n("出口协议判定: IPv6 → $v6（跟随当前出口协议）")
+            return Egress("IPv6", v6)
+        }
+        val v4 = set.v4?.trim().orEmpty()
+        if (exactIpv4.matches(v4)) {
+            L.n("出口协议判定: 未探测到 IPv6，回退 IPv4 → $v4")
+            return Egress("IPv4", v4)
+        }
+        return null
     }
 
     /** 展示用：5 秒内复用缓存；全部失败回退上次成功 IP（fromCache=true） */
