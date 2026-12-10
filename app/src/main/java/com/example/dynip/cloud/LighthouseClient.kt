@@ -14,7 +14,15 @@ class LighthouseClient(private val cfg: SecureConfig) {
     private val service = "lighthouse"
     private val version = "2020-03-24"
 
-    data class Rule(val protocol: String, val port: String, val cidr: String, val action: String, val desc: String)
+    /**
+     * @param isV6 是否为 IPv6 规则。腾讯云 FirewallRule 中 IPv4 用 CidrBlock、
+     *             IPv6 用 Ipv6CidrBlock（两者互斥），必须分别读写，否则 IPv6 写入
+     *             会被 API 以 "CidrBlock is not valid" 拒绝。
+     */
+    data class Rule(
+        val protocol: String, val port: String, val cidr: String,
+        val action: String, val desc: String, val isV6: Boolean = false
+    )
 
     private fun call(action: String, payload: String): org.json.JSONObject {
         val auth = Tc3Signer.sign(
@@ -41,7 +49,11 @@ class LighthouseClient(private val cfg: SecureConfig) {
      * 加上协议维度：切换 TCP/UDP 后不会把另一协议的旧规则误当成"已存在"而跳过新增。
      * 返回云端真实 Rule，供上层回填描述，保证关闭时能精确删除。
      */
-    private fun findOurRule(targetCidr: String, protocol: String): Rule? {
+    /**
+     * IPv6 规则来源存在 Ipv6CidrBlock，IPv4 在 CidrBlock；查重时优先按 isV6 取对应字段，
+     * 同时兼容另一字段（历史规则可能字段不同），避免漏判导致重复新增。
+     */
+    private fun findOurRule(targetCidr: String, protocol: String, isV6: Boolean): Rule? {
         var offset = 0
         var total: Int
         while (true) {
@@ -52,7 +64,9 @@ class LighthouseClient(private val cfg: SecureConfig) {
                 val o = rules.getJSONObject(i)
                 val d = o.optString("FirewallRuleDescription", "")
                 if (!d.startsWith(RuleState.LH_PREFIX)) continue
-                val cloudCidr = o.optString("CidrBlock", "")
+                val c4 = o.optString("CidrBlock", "")
+                val c6 = o.optString("Ipv6CidrBlock", "")
+                val cloudCidr = if (c6.isNotBlank()) c6 else c4
                 val proto = o.optString("Protocol", "TCP")
                 if (cloudCidr == targetCidr && proto.equals(protocol, ignoreCase = true)) {
                     return Rule(
@@ -60,7 +74,8 @@ class LighthouseClient(private val cfg: SecureConfig) {
                         o.optString("Port", ""),
                         cloudCidr,
                         o.optString("Action", "ACCEPT"),
-                        d
+                        d,
+                        isV6 = c6.isNotBlank()
                     )
                 }
             }
@@ -95,14 +110,15 @@ class LighthouseClient(private val cfg: SecureConfig) {
      * 开启：参考 ESA，“自动跟随当前出口协议”开启时只写当前出口协议的单个地址；
      * 关闭时沿用旧行为，始终写 IPv4 /32。
      *
-     * 【v2.24】控制台“管理实例防火墙”（2026-01-27）来源支持单个 IPv6、
-     * IPv6 地址范围。按命中率从高到低尝试四种格式：
+     * 【v2.25 根因修复】腾讯云 FirewallRule 数据结构中 IPv4 来源字段是 CidrBlock，
+     * IPv6 来源字段是 Ipv6CidrBlock（两者互斥）。此前把 IPv6 全部写进 CidrBlock，
+     * 所以四种格式都返回同样的 "CidrBlock is not valid"——与实例是否开启 IPv6 无关。
+     * 现在 IPv6 规则改用 Ipv6CidrBlock 字段下发，按命中率尝试四种格式：
      *   1) <IPv6>/128 —— 最小授权单主机；
-     *   2) 裸 IPv6 地址 —— 控制台示例 FF05::B5；
-     *   3) <IPv6>/64 —— 手机号出口前缀稳定，IPv6 /64 命中率高；
-     *   4) <IPv6>/60 —— 文档示例 FF05:B5::/60，作为最后兼容。
-     * 任一种成功即写入 IPv6 单值并返回；全部被拒则回退 IPv4 /32，
-     * 并把每个错误码写入 note 供上层提示，绝不伪装成“全部成功”。
+     *   2) 裸 IPv6 地址 —— 文档示例 FF05::B5；
+     *   3) <IPv6>/64 —— 手机号出口前缀稳定；
+     *   4) <IPv6>/60 —— 文档示例 FF05:B5::/60。
+     * 任一种成功即写入 IPv6 并返回；全部被拒则回退 IPv4 /32 并如实提示。
      * 未探测到 IPv6 时直接写 IPv4 /32（探测不到 IPv6 的回退处理）。
      */
     fun add(ip: String, ip6: String?, followEgress: Boolean = false): AddedRules {
@@ -154,11 +170,11 @@ class LighthouseClient(private val cfg: SecureConfig) {
         val suffix = if (isV6) "_v6" else ""
         val desc = ("${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}$suffix").take(64)
         val family = if (isV6) "IPv6" else "IPv4"
-        findOurRule(cidr, protocol)?.let { existing ->
+        findOurRule(cidr, protocol, isV6)?.let { existing ->
             L.n("轻量 $family 规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
             return AddedRule(cidr, existing.desc)
         }
-        call("CreateFirewallRules", buildCreatePayload(Rule(protocol, ports, cidr, "ACCEPT", desc)))
+        call("CreateFirewallRules", buildCreatePayload(Rule(protocol, ports, cidr, "ACCEPT", desc, isV6)))
         L.n("轻量 $family 规则已新增: $cidr $protocol $desc")
         return AddedRule(cidr, desc)
     }
@@ -184,18 +200,23 @@ class LighthouseClient(private val cfg: SecureConfig) {
             for (i in 0 until rules.length()) {
                 val o = rules.getJSONObject(i)
                 val d = o.optString("FirewallRuleDescription", "")
-                val c = o.optString("CidrBlock", "")
-                L.d("  候选[$i]: desc=[$d](${d.length}) cidr=[$c](${c.length})")
+                val c4 = o.optString("CidrBlock", "")
+                val c6 = o.optString("Ipv6CidrBlock", "")
+                // 目标的 cidr 可能是 IPv4 也可能 IPv6，两个字段都参与匹配
+                val cidrMatch = c4 == cidr || c6 == cidr
+                val effectiveCidr = if (c6.isNotBlank()) c6 else c4
+                L.d("  候选[$i]: desc=[$d](${d.length}) cidr4=[$c4] cidr6=[$c6]")
                 // 优先：保存的 desc 与云端描述精确相等；兜底：App 前缀 + CIDR 相等
                 val descHit = desc.isNotBlank() && d == desc
-                val cidrHit = cidr.isNotBlank() && d.startsWith(RuleState.LH_PREFIX) && c == cidr
+                val cidrHit = cidr.isNotBlank() && d.startsWith(RuleState.LH_PREFIX) && cidrMatch
                 if (descHit || cidrHit) {
                     found = Rule(
                         o.optString("Protocol", "TCP"),
                         o.optString("Port", ""),
-                        c,
+                        effectiveCidr,
                         o.optString("Action", "ACCEPT"),
-                        d
+                        d,
+                        isV6 = c6.isNotBlank()
                     )
                     val hitWay = if (descHit) "desc精确" else "前缀+cidr"
                     L.d("  命中方式: $hitWay")
@@ -219,6 +240,12 @@ class LighthouseClient(private val cfg: SecureConfig) {
     private fun buildDeletePayload(r: Rule): String =
         """{"InstanceId":"${cfg.lhInstanceId}","FirewallRules":[${ruleJson(r)}]}"""
 
-    private fun ruleJson(r: Rule): String =
-        """{"Protocol":"${r.protocol}","Port":"${r.port}","CidrBlock":"${r.cidr}","Action":"${r.action}","FirewallRuleDescription":"${r.desc}"}"""
+    /**
+     * IPv4 规则用 CidrBlock，IPv6 规则用 Ipv6CidrBlock（两者互斥，不能同时下发）。
+     * 这是本次修复的核心：之前把 IPv6 写进 CidrBlock 才导致 "CidrBlock is not valid"。
+     */
+    private fun ruleJson(r: Rule): String {
+        val cidrField = if (r.isV6) "Ipv6CidrBlock" else "CidrBlock"
+        return """{"Protocol":"${r.protocol}","Port":"${r.port}","$cidrField":"${r.cidr}","Action":"${r.action}","FirewallRuleDescription":"${r.desc}"}"""
+    }
 }
