@@ -63,11 +63,12 @@ class EsaClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 开启：把目标规则的放行 IP 改成当前公网 IP（含可选 IPv6），返回原始 Config 供关闭还原。
+     * 开启：把目标规则的放行 IP 改成当前公网 IP，返回原始 Config 供关闭还原。
      *
-     * 【v2.20 修复】不再要求 Config 内 ≥2 个占位 IP。ESA 官方 IP 列表用逗号分隔，
-     * 因此把所有旧 IP 折叠为单个槽位后，统一写成 "IPv4,IPv6" 双值；
-     * 骨架校验保证除 IP 与分隔符外其它字段不变，失败则中止写入。
+     * 【v2.22 修复】ESA 的 ip_access_rule 规则 config.value 只接受【单个 IP 或 CIDR】，
+     * 逗号分隔的 "v4,v6" 会被 API 拒绝（Phase.IpAccessRule.Value.WrongValueMatched）。
+     * 因此按"自动跟随当前出口协议"写入单个 IP：探测到 IPv6 就写 IPv6（手机流量 IPv6 出口
+     * 实际访问站点走 IPv6），否则写 IPv4。IPv6 放行同时由 EdgeOne 规则承担。
      */
     fun add(ip: String, ip6: String?): Snapshot {
         val ruleId = cfg.esaRuleId.trim()
@@ -84,20 +85,12 @@ class EsaClient(private val cfg: SecureConfig) {
             throw RuntimeException("ESA 规则 Id=$ruleId 的 Config 内没有 IP/CIDR，无法替换（请确认该规则是 IP 访问规则且已填占位 IP）")
         }
 
+        // 单值写入：优先 IPv6（跟随出口协议），否则 IPv4
         val normalized6 = ip6?.let { IpFetcher.normalizeIPv6(it) }
-        val updated: String
-        val written: List<String>
-        if (!normalized6.isNullOrBlank()) {
-            // 先把所有旧 IP 折叠成单个 v4 槽位，再在紧邻处插入 v6：
-            // 原 "1.1.1.1" 或 "1.1.1.1,2.2.2.2" → "v4,v6"，Config 骨架保持不变。
-            val collapsed = replaceIps(original, oldIps, ip)
-            updated = injectIpv6(collapsed, ip, normalized6)
-            written = listOf(ip, normalized6)
-            L.n("ESA 将写入双栈 IP: $ip,$normalized6（原占位=[${oldIps.joinToString(" ")}]）")
-        } else {
-            updated = replaceIps(original, oldIps, ip)
-            written = listOf(ip)
-        }
+        val chosen = if (!normalized6.isNullOrBlank()) normalized6 else ip
+        val protocol = if (!normalized6.isNullOrBlank()) "IPv6" else "IPv4"
+        val updated = replaceIps(original, oldIps, chosen)
+        val written = listOf(chosen)
 
         // 骨架校验：抹掉所有 IP token 与逗号后应完全一致，证明只动了 IP
         val allIps = (oldIps + written).distinct()
@@ -113,27 +106,8 @@ class EsaClient(private val cfg: SecureConfig) {
                 "Config" to JSONObject(updated).toString()
             )
         )
-        L.n("ESA 目标规则已放行: Id=$ruleId，原 IP=[${oldIps.joinToString(" ")}] → [${written.joinToString(" ")}]（其余字段未动）")
+        L.n("ESA 目标规则已放行: Id=$ruleId，原 IP=[${oldIps.joinToString(" ")}] → $chosen（$protocol 单值；其余字段未动）")
         return Snapshot(ruleId, original)
-    }
-
-    /**
-     * 在已折叠为单 v4 槽位的文本里，紧邻 v4 插入 IPv6（逗号分隔，ESA 官方多值格式）。
-     * 关键：不新增 JSON 引号/键，只在同一字符串值内加 ",v6"，保证 JSON 结构不变。
-     * 覆盖四种形态：表达式 {v4}、逗号串 "v4,x"、数组元素 ["v4"]、嵌套字段值。
-     * 找不到 v4 时返回原文（交给骨架校验拦截异常）。
-     */
-    private fun injectIpv6(text: String, v4: String, v6: String): String {
-        val quoted = "\"$v4\""
-        if (text.contains(quoted)) {
-            // "v4" → "v4,v6"：仍是同一个 JSON 字符串值；只替第一处，避免多处重复写 v6
-            return text.replaceFirst(quoted, "\"$v4,$v6\"")
-        }
-        val idx = text.indexOf(v4)
-        if (idx >= 0) {
-            return text.substring(0, idx + v4.length) + ",$v6" + text.substring(idx + v4.length)
-        }
-        return text
     }
 
     /**

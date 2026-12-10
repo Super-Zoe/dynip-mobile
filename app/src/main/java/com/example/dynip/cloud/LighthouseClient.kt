@@ -75,7 +75,14 @@ class LighthouseClient(private val cfg: SecureConfig) {
     data class AddedRule(val cidr: String, val desc: String)
     data class AddedRules(val v4: AddedRule?, val v6: AddedRule?)
 
-    /** 开启：确保 IPv4(/32) 与可选 IPv6(/128) 规则存在。返回两条规则供状态记录 */
+    /**
+     * 开启：确保 IPv4(/32) 规则存在。返回规则供状态记录。
+     *
+     * 【v2.21 修复】轻量应用服务器官方不支持 IPv6，CreateFirewallRules 会直接拒绝
+     * IPv6 CIDR（实测 InvalidParameterValue: xxx/128 specified in CidrBlock is not valid）。
+     * 因此不再尝试创建 IPv6 规则，避免每次放行都报"部分成功"。
+     * IPv6 放行由 EdgeOne 与 ESA 承担（两者官方均支持 IPv6）。
+     */
     fun add(ip: String, ip6: String?): AddedRules {
         // 端口/协议取"生效值"：自定义开关打开时用主页手填值，否则用配置页的值
         val protocol = cfg.effectiveProtocol.trim().ifBlank { "TCP" }
@@ -94,24 +101,11 @@ class LighthouseClient(private val cfg: SecureConfig) {
             AddedRule(cidr4, desc4)
         }
 
-        val normalized6 = ip6?.let { IpFetcher.normalizeIPv6(it) }
-        val v6 = if (normalized6.isNullOrBlank()) {
-            L.n("无 IPv6 出口或未获取到，跳过轻量 IPv6 规则")
-            null
-        } else {
-            val desc6 = "${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}_V6".take(64)
-            val cidr6 = "$normalized6/128"
-            findOurRule(normalized6, protocol, prefix = 128)?.let { existing ->
-                L.n("轻量 IPv6 规则已存在，跳过新增: $cidr6 $protocol（云端描述=${existing.desc}）")
-                AddedRule(cidr6, existing.desc)
-            } ?: run {
-                val rule = Rule(protocol, ports, cidr6, "ACCEPT", desc6)
-                call("CreateFirewallRules", buildCreatePayload(rule))
-                L.n("轻量 IPv6 规则已新增: $cidr6 $protocol $desc6")
-                AddedRule(cidr6, desc6)
-            }
+        // 轻量不支持 IPv6：跳过，仅在有 IPv6 时说明原因，避免静默
+        if (!ip6.isNullOrBlank()) {
+            L.n("轻量应用服务器不支持 IPv6 规则，已跳过 IPv6=$ip6；IPv6 放行由 EdgeOne / ESA 承担")
         }
-        return AddedRules(v4, v6)
+        return AddedRules(v4, null)
     }
 
     /** 关闭：删除记录中的那条规则 */

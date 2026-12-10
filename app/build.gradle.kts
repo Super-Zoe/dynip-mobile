@@ -22,8 +22,8 @@ android {
         applicationId = "com.example.dynip"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "2.20"
+        versionCode = 33
+        versionName = "2.22"
     }
 
     buildTypes {
