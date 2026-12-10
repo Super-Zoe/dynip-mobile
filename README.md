@@ -207,7 +207,7 @@ Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根�
 
 - **真实编译已通过**：GitHub Actions 每次 push 主分支都会编译 release APK，并更新到 `latest` Release（下载链接见上文）。
 - **静态校验已通过**：两套云签名算法（TC3-HMAC-SHA256 / 阿里云 HMAC-SHA1）用 Python 独立复算，派生链逐字节一致；资源引用与定义一致。
-- **界面图已脱敏**：`docs/app-ui.svg` 与 `docs/egress-follow-compare.svg` 中的 IP 使用 RFC 5737 / RFC 3849 文档保留地址占位，不含真实出口 IP。你若换成真机截图，请先自行打码，避免暴露公网 IP / 实例 ID / Zone ID。
+- **界面图已脱敏**：`docs/app-ui.svg` 与 `docs/egress-follow-compare.svg` 中的 IP 使用 RFC 5737 / RFC 3849 文档保留地址占位（IPv4 为 `203.0.113.x`、IPv6 为 `2001:db8::/32` 网段），实例 ID / Zone ID 用 `xxx` 占位，不含真实出口 IP 或云资源标识。历史提交中的早期示意图也已统一替换为上述保留地址，Git 全历史无真实 IP 残留；若浏览器仍显示旧值，属本地缓存，强制刷新即可。你若换成真机截图，请先自行打码，避免暴露公网 IP / 实例 ID / Zone ID。
 
 **未验证项**：真机运行、三家云的实际增删 API 调用。首次使用请先用子账号：先只勾选轻量防火墙试开关一轮，确认规则增删符合预期后，再启用 EO 和 ESA。
 
