@@ -52,6 +52,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             var cidr = ""; var lhDesc = ""; var lhCidr6 = ""; var lhDesc6 = ""
             var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
+            var lhFallback = ""
             val errors = mutableListOf<String>()
 
             if (useLh) {
@@ -59,6 +60,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                     val r = LighthouseClient(cfg).add(v4.orEmpty(), v6, lhFollow)
                     r.v4?.let { cidr = it.cidr; lhDesc = it.desc }
                     r.v6?.let { lhCidr6 = it.cidr; lhDesc6 = it.desc }
+                    lhFallback = r.fallback
                 } catch (e: Exception) { errors.add("轻量: ${e.message}"); L.e("轻量失败: ${e.message}") }
             }
             if (useEo) {
@@ -85,8 +87,15 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             ))
 
             val ipDesc = "${egress.protocol} ${egress.ip}"
-            val msg = if (errors.isEmpty()) "已放行 $ipDesc（轻量/EO/ESA 全部成功）"
-                      else "部分成功，出口=$ipDesc；失败: ${errors.joinToString("; ")}"
+            val msg = when {
+                errors.isNotEmpty() && lhFallback.isNotBlank() ->
+                    "部分成功，出口=$ipDesc；轻量回退: $lhFallback；失败: ${errors.joinToString("; ")}"
+                errors.isNotEmpty() ->
+                    "部分成功，出口=$ipDesc；失败: ${errors.joinToString("; ")}"
+                lhFallback.isNotBlank() ->
+                    "已放行 $ipDesc，但轻量: $lhFallback（EO/ESA 成功）"
+                else -> "已放行 $ipDesc（轻量/EO/ESA 全部成功）"
+            }
             L.i(msg)
             Result(errors.isEmpty(), msg)
         } catch (e: Exception) {
@@ -121,12 +130,14 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             }
 
             var newCidr = ""; var newDesc = ""; var newCidr6 = ""; var newDesc6 = ""
+            var lhFallback = ""
             if (cfg.useLh) {
                 try {
                     val v6 = if (egress.protocol == "IPv6") egress.ip else null
                     val r = lh.add(ipSet.v4.orEmpty(), v6, followEgress = true)
                     r.v4?.let { newCidr = it.cidr; newDesc = it.desc }
                     r.v6?.let { newCidr6 = it.cidr; newDesc6 = it.desc }
+                    lhFallback = r.fallback
                 } catch (e: Exception) { errors.add("写新规则: ${e.message}"); L.e("轻量新规则写入失败: ${e.message}") }
             } else {
                 L.n("轻量未被勾选，仅清除旧规则，不新增")
@@ -144,8 +155,9 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             } else {
                 L.e("轻量新规则未写入，保留旧放行状态，下次刷新重试")
             }
-            val msg = if (writeOk) "轻量已跟随出口切换为 ${egress.protocol} ${egress.ip}"
-                      else "轻量跟随出口切换失败: ${errors.joinToString("; ")}"
+            val msg = if (!writeOk) "轻量跟随出口切换失败: ${errors.joinToString("; ")}"
+                      else if (lhFallback.isNotBlank()) "已切到 ${egress.protocol} ${egress.ip}，但轻量: $lhFallback"
+                      else "轻量已跟随出口切换为 ${egress.protocol} ${egress.ip}"
             L.i(msg)
             Result(writeOk, msg)
         } catch (e: Exception) {

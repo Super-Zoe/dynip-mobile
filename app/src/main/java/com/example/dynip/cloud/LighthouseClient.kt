@@ -72,18 +72,37 @@ class LighthouseClient(private val cfg: SecureConfig) {
     }
 
     data class AddedRule(val cidr: String, val desc: String)
-    data class AddedRules(val v4: AddedRule?, val v6: AddedRule?)
+    /**
+     * @param fallback 仅在"应写 IPv6 却回退到 IPv4"时非空，携带各格式被拒的错误码。
+     *                 上层据此在 Result.message 如实告知用户，避免"探测到 IPv6 却只放 IPv4"却显示全成功。
+     *                 正常写入 IPv6 或 IPv4 时为空。
+     */
+    data class AddedRules(val v4: AddedRule?, val v6: AddedRule?, val fallback: String = "")
+
+    /** 生成 IPv6 地址的 /64 网段（手机出口 IPv6 前缀稳定，/64 命中率高且范围可控） */
+    private fun ipv6Prefix64(ip: String): String? = try {
+        val bytes = java.net.InetAddress.getByName(ip).address
+        if (bytes.size != 16) null else {
+            val net = bytes.copyOf()
+            for (i in 8 until 16) net[i] = 0
+            "${java.net.InetAddress.getByAddress(net).hostAddress}/64"
+        }
+    } catch (_: Exception) {
+        null
+    }
 
     /**
      * 开启：参考 ESA，“自动跟随当前出口协议”开启时只写当前出口协议的单个地址；
      * 关闭时沿用旧行为，始终写 IPv4 /32。
      *
-     * 【v2.23】官方文档（管理实例防火墙，2026-01-27）已说明轻量防火墙来源支持
-     * “单个 IPv6 地址 / IPv6 地址范围”，协议支持 ICMPv6；历史实测 /128 被拒可能
-     * 源于实例未开启 IPv6 或格式校验差异。因此这里做三级兼容：
-     *   1) 先试 <IPv6>/128（最小授权，语义等同单 IP）；
-     *   2) 被拒再试裸 IPv6 地址（控制台文档示例即 FF05::B5）；
-     *   3) 两种方式都不通时记录错误并回退 IPv4 /32，不让轻量整体放行失败。
+     * 【v2.24】控制台“管理实例防火墙”（2026-01-27）来源支持单个 IPv6、
+     * IPv6 地址范围。按命中率从高到低尝试四种格式：
+     *   1) <IPv6>/128 —— 最小授权单主机；
+     *   2) 裸 IPv6 地址 —— 控制台示例 FF05::B5；
+     *   3) <IPv6>/64 —— 手机号出口前缀稳定，IPv6 /64 命中率高；
+     *   4) <IPv6>/60 —— 文档示例 FF05:B5::/60，作为最后兼容。
+     * 任一种成功即写入 IPv6 单值并返回；全部被拒则回退 IPv4 /32，
+     * 并把每个错误码写入 note 供上层提示，绝不伪装成“全部成功”。
      * 未探测到 IPv6 时直接写 IPv4 /32（探测不到 IPv6 的回退处理）。
      */
     fun add(ip: String, ip6: String?, followEgress: Boolean = false): AddedRules {
@@ -93,18 +112,35 @@ class LighthouseClient(private val cfg: SecureConfig) {
         val chosen6 = ip6?.let { IpFetcher.normalizeIPv6(it) }?.takeIf { it.isNotBlank() }
 
         if (followEgress && chosen6 != null) {
-            for (cidr6 in listOf("$chosen6/128", chosen6)) {
+            val candidates = linkedMapOf<String, String>()
+            candidates["$chosen6/128"] = "/128"
+            candidates[chosen6] = "裸地址"
+            ipv6Prefix64(chosen6)?.let { candidates[it] = "/64" }
+            // /60 取前 60 位（第 4 段高 4 位保留），文档示例 FF05:B5::/60
+            ipv6Prefix64(chosen6)?.let { p64 ->
+                candidates[p64.substringBefore("/") + "/60"] = "/60"
+            }
+
+            val failures = mutableListOf<String>()
+            for ((cidr6, label) in candidates) {
                 try {
                     val v6 = ensureRule(cidr6, protocol, ports, isV6 = true)
-                    L.n("轻量已按当前出口协议写入 IPv6 单值: $cidr6 $protocol")
+                    L.n("轻量已按当前出口协议写入 IPv6（$label）: $cidr6 $protocol")
                     return AddedRules(null, v6)
                 } catch (e: Exception) {
-                    L.e("轻量 IPv6 写入失败（cidr=$cidr6）: ${e.message}")
+                    L.e("轻量 IPv6 写入失败（$label cidr=$cidr6）: ${e.message}")
+                    failures.add("$label=${e.message}")
                 }
             }
-            L.e("轻量 IPv6 两种格式均被拒绝，回退写入 IPv4 /32: $ip")
+            // 四种格式全被拒：如实回退 IPv4，并把错误码带给上层提示
+            val reason = "轻量 IPv6 所有格式均被拒绝，已回退 IPv4 /32（$ip）；" + failures.joinToString("；")
+            L.e(reason)
+            val v4 = ensureRule("$ip/32", protocol, ports, isV6 = false)
+            return AddedRules(v4, null, reason)
         } else if (chosen6 == null) {
             L.n("未探测到 IPv6，轻量跟随出口协议回退写入 IPv4 /32: $ip")
+            val v4 = ensureRule("$ip/32", protocol, ports, isV6 = false)
+            return AddedRules(v4, null)
         } else {
             L.n("自动跟随关闭：轻量保持 IPv4 /32；IPv6 放行由 EdgeOne / ESA 承担")
         }
