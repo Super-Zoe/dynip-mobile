@@ -73,10 +73,10 @@ object IpFetcher {
             val fresh = System.currentTimeMillis() - cfg.lastPublicIpAt < 5 * 60 * 1000L
             val normalized = if (cached6.isBlank() || !fresh) null else normalizeIPv6(cached6)
             if (normalized != null) {
-                L.n("放行探测未抓到 IPv6，回退 5 分钟内成功的 IPv6: $normalized")
+                L.d("放行探测未抓到 IPv6，回退 5 分钟内成功的 IPv6: $normalized")
                 set = IpSet(set.v4, normalized)
             } else if (cached6.isNotBlank() && !fresh) {
-                L.n("缓存 IPv6 已超过 5 分钟，不用于放行（避免网络切换后放行旧出口）")
+                L.d("缓存 IPv6 已超过 5 分钟，不用于放行（避免网络切换后放行旧出口）")
             }
         }
         cfg.lastPublicIp = set.v4 ?: ""
@@ -166,7 +166,7 @@ object IpFetcher {
                                     found6.add(x)
                                     firstV6.countDown() // 首个 IPv6 到达，可提前结束宽限期
                                 }
-                                L.n("公网 IP 来源 $url -> v4=$v4 v6=$v6")
+                                L.d("公网 IP 来源 $url -> v4=$v4 v6=$v6")
                                 firstOk.countDown()
                             }
                         }
@@ -188,7 +188,7 @@ object IpFetcher {
         }
         // 已知设备有 IPv6 出口但本批还没抓到时，给慢源额外 2s（首个 IPv6 到达即提前返回）
         if (ipv6Hint && found6.isEmpty()) {
-            L.n("本批未抓到 IPv6，设备已知有 IPv6 出口，额外等待最多 2s")
+            L.d("本批未抓到 IPv6，设备已知有 IPv6 出口，额外等待最多 2s")
             try {
                 firstV6.await(2, TimeUnit.SECONDS)
             } catch (_: InterruptedException) {

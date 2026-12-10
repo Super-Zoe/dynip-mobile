@@ -164,7 +164,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                     lhFallback = r.fallback
                 } catch (e: Exception) { errors.add("写新规则: ${e.message}"); L.e("轻量新规则写入失败: ${e.message}") }
             } else {
-                L.n("轻量未被勾选，仅清除旧规则，不新增")
+                L.d("轻量未被勾选，仅清除旧规则，不新增")
             }
 
             // 只有新规则确实落地（或轻量未勾选）才推进状态；否则保留旧状态，

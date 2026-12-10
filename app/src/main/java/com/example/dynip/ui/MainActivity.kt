@@ -206,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         ruleCard.addView(cbFollowEgress, wrapLp(10f))
         cbFollowEgress.setOnCheckedChangeListener { _, checked ->
             cfg.followEgressIp = checked
-            L.n("自动跟随当前出口协议已${if (checked) "开启" else "关闭"}")
+            L.i("自动跟随当前出口协议已${if (checked) "开启" else "关闭"}")
             refreshPublicIp()
         }
 

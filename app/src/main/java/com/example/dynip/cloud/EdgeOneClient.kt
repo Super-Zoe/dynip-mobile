@@ -128,7 +128,7 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         val verify = describe()
         val present = containsTaggedRule(rulesArray(verify), RuleState.EO_PREFIX)
         if (present != expectPresent) {
-            L.e("EO 写后校验失败：标记规则状态与预期不符（期望存在=$expectPresent，实际=$present），尝试回滚")
+            L.w("EO 写后校验失败：标记规则状态与预期不符（期望存在=$expectPresent，实际=$present），尝试回滚")
             rollback(backupResp)
             throw RuntimeException("EO 写后校验失败，已回滚")
         }
@@ -146,7 +146,7 @@ class EdgeOneClient(private val cfg: SecureConfig) {
                 .put("SecurityConfig", JSONObject())
                 .put("SecurityPolicy", JSONObject().put("CustomRules", JSONObject().put("Rules", rules)))
             call("ModifySecurityPolicy", payload.toString())
-            L.e("EO 已回滚到写前规则表")
+            L.w("EO 已回滚到写前规则表")
         } catch (e: Exception) {
             L.e("EO 回滚失败，请到控制台手工恢复: ${e.message}")
         }
@@ -171,7 +171,7 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         val name = "${RuleState.EO_PREFIX}${ips.first()}".take(64)
         // 幂等：已存在则跳过
         if (containsTaggedRule(arr, RuleState.EO_PREFIX)) {
-            L.n("EO 标记规则已存在，先移除旧的再追加")
+            L.d("EO 标记规则已存在，先移除旧的再追加")
             removeTagged(arr)
         }
         arr.put(buildRule(ips, name, arr))
@@ -186,7 +186,7 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         val arr = rulesArray(JSONObject(before))
             ?: throw RuntimeException("EO 响应里没有 CustomRules.Rules")
         if (!containsTaggedRule(arr, RuleState.EO_PREFIX)) {
-            L.n("EO 无标记规则，跳过删除")
+            L.d("EO 无标记规则，跳过删除")
             return
         }
         removeTagged(arr)

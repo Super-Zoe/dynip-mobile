@@ -150,7 +150,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
                     v6Rule = rule
                 } else {
                     fallback = "轻量 IPv6 所有格式均被拒绝，双栈仅保留 IPv4 /32；" + failures.joinToString("；")
-                    L.e(fallback)
+                    L.w(fallback)
                 }
             }
             if (v4Rule == null && v6Rule == null) throw RuntimeException("轻量双栈无可写入的公网 IP")
@@ -164,7 +164,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
             if (rule != null) return AddedRules(null, rule)
             if (v4.isNotBlank()) {
                 val reason = "轻量 IPv6 所有格式均被拒绝，已回退 IPv4 /32（$v4）；" + failures.joinToString("；")
-                L.e(reason)
+                L.w(reason)
                 return AddedRules(ensureRule("$v4/32", protocol, ports, isV6 = false), null, reason)
             }
             throw RuntimeException("轻量 IPv6 所有格式均被拒绝且无 IPv4 可回退：" + failures.joinToString("；"))
@@ -188,7 +188,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
                 L.n("轻量已写入 IPv6（$label）: $cidr6 $protocol")
                 return Pair(rule, failures)
             } catch (e: Exception) {
-                L.e("轻量 IPv6 写入失败（$label cidr=$cidr6）: ${e.message}")
+                L.d("轻量 IPv6 写入失败（$label cidr=$cidr6）: ${e.message}")
                 failures.add("$label=${e.message}")
             }
         }
@@ -201,7 +201,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
         val desc = ("${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}$suffix").take(64)
         val family = if (isV6) "IPv6" else "IPv4"
         findOurRule(cidr, protocol, isV6)?.let { existing ->
-            L.n("轻量 $family 规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
+            L.d("轻量 $family 规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
             return AddedRule(cidr, existing.desc)
         }
         call("CreateFirewallRules", buildCreatePayload(Rule(protocol, ports, cidr, "ACCEPT", desc, isV6)))
@@ -212,7 +212,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
     /** 关闭：删除记录中的那条规则 */
     fun remove(cidr: String, desc: String) {
         if (cidr.isBlank() && desc.isBlank()) {
-            L.n("轻量无记录规则，跳过删除")
+            L.d("轻量无记录规则，跳过删除")
             return
         }
         // 用 [] 包裹并打印长度，便于从日志发现不可见字符/前后空格
@@ -261,7 +261,7 @@ class LighthouseClient(private val cfg: SecureConfig) {
             offset += 100
             if (offset >= total) break
         }
-        L.n("轻量规则未找到（可能已被删），跳过: cidr=[$cidr] desc=[$desc]")
+        L.d("轻量规则未找到（可能已被删），跳过: cidr=[$cidr] desc=[$desc]")
     }
 
     private fun buildCreatePayload(r: Rule): String =

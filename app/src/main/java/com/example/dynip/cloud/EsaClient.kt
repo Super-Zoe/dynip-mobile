@@ -115,11 +115,11 @@ class EsaClient(private val cfg: SecureConfig) {
      */
     fun remove(snapshot: Snapshot) {
         if (snapshot.ruleId.isBlank()) {
-            L.n("ESA 无目标规则 Id，跳过还原")
+            L.d("ESA 无目标规则 Id，跳过还原")
             return
         }
         if (snapshot.originalConfig.isBlank()) {
-            L.n("ESA 无原始 Config 备份，跳过还原（请到控制台核对规则 IP）")
+            L.w("ESA 无原始 Config 备份，跳过还原（请到控制台核对规则 IP）")
             return
         }
         call(
@@ -135,7 +135,7 @@ class EsaClient(private val cfg: SecureConfig) {
 
     /** 兼容旧调用：只有 ruleId 没有备份时，不做破坏性操作 */
     fun remove(ruleId: String) {
-        L.n("ESA 检测到旧状态（无 Config 备份），跳过还原: Id=$ruleId")
+        L.w("ESA 检测到旧状态（无 Config 备份），跳过还原: Id=$ruleId")
     }
 
     /** 按 token 长度降序替换（先替长 CIDR，再替短 IP），并折叠重复项 */
