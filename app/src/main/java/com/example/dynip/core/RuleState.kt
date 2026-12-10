@@ -4,7 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * 记录「开启」时到底加了什么，供「关闭」时精确删除。
+ * 记录「开启」时到底改了什么，供「关闭」时精确还原；旧版自建规则仍保留 Name 以便一次性清理。
  *
  * 不存任何密钥；但公网 IP / CIDR / 规则标记属于敏感字段，
  * 在应用层逐字段加密（FieldCipher, AES-256-GCM）后才写入 SharedPreferences。
@@ -21,7 +21,10 @@ class RuleState(context: Context) {
         val lhDesc: String = "",          // 轻量新增 IPv4 规则的描述（含独立前缀）
         val lhCidr6: String = "",         // 轻量新增 IPv6 规则的 CidrBlock（无 IPv6 时为空）
         val lhDesc6: String = "",         // 轻量新增 IPv6 规则的描述
-        val eoRuleName: String = "",      // EO 追加规则的 Name（独立标记）
+        val eoRuleName: String = "",      // 旧版 EO 自建规则 Name，仅用于历史状态清理
+        val eoRuleId: String = "",        // EO 目标规则 Id（控制台手动建，App 只改 IP 列表）
+        val eoOriginalCondition: String = "", // 开启前该规则的 Condition 原文，关闭时精确还原
+        val eoAddedIps: String = "",      // 本次追加的 IP（逗号分隔），用于核对与恢复
         val esaRuleId: String = "",       // ESA 目标规则 Id（控制台手动建，App 只改 IP）
         val esaOriginalConfig: String = "" // ESA 开启前该规则的原始 Config（JSON），关闭时精确还原
     )
@@ -49,6 +52,9 @@ class RuleState(context: Context) {
                 lhCidr6 = dec(j.optString("lhCidr6", "")),
                 lhDesc6 = dec(j.optString("lhDesc6", "")),
                 eoRuleName = dec(j.optString("eoRuleName", "")),
+                eoRuleId = dec(j.optString("eoRuleId", "")),
+                eoOriginalCondition = dec(j.optString("eoOriginalCondition", "")),
+                eoAddedIps = dec(j.optString("eoAddedIps", "")),
                 esaRuleId = dec(j.optString("esaRuleId", "")),
                 esaOriginalConfig = dec(j.optString("esaOriginalConfig", ""))
             )
@@ -67,6 +73,9 @@ class RuleState(context: Context) {
             put("lhCidr6", enc(s.lhCidr6))
             put("lhDesc6", enc(s.lhDesc6))
             put("eoRuleName", enc(s.eoRuleName))
+            put("eoRuleId", enc(s.eoRuleId))
+            put("eoOriginalCondition", enc(s.eoOriginalCondition))
+            put("eoAddedIps", enc(s.eoAddedIps))
             put("esaRuleId", enc(s.esaRuleId))
             put("esaOriginalConfig", enc(s.esaOriginalConfig))
         }
@@ -77,6 +86,6 @@ class RuleState(context: Context) {
 
     companion object {
         const val LH_PREFIX = "DynIPMobile-"   // 与 fnOS 的 DynIP- 完全不同前缀，互不误删
-        const val EO_PREFIX = "DynIPMobile-"   // EO 规则 Name 前缀标记
+        const val EO_PREFIX = "DynIPMobile-"   // 旧版 EO 自建规则 Name 前缀，仅用于历史清理
     }
 }

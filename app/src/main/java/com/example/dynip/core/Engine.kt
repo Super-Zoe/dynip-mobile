@@ -9,8 +9,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * 总调度：开关式临时放行。
- * enable：取当前公网 IP → 三处各自新增独立规则 → 落地状态
- * disable：按状态精确删除三处的独立规则 → 清空状态
+ * enable：取当前公网 IP → 轻量写防火墙规则 / EO 追加到已有规则 IP 列表 / ESA 改已有规则 Config → 落地状态
+ * disable：按状态精确撤销三处的放行范围 → 清空状态
  *
  * 尽最大努力：某一处失败不回滚其他处，但会如实记录，方便到控制台清理。
  */
@@ -71,7 +71,8 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             val esaIp6 = lhIp6
 
             var cidr = ""; var lhDesc = ""; var lhCidr6 = ""; var lhDesc6 = ""
-            var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
+            var eoRuleId = ""; var eoOriginalCondition = ""; var eoAddedIps = ""
+            var esaId = ""; var esaOriginalConfig = ""
             var lhFallback = ""
             val errors = mutableListOf<String>()
 
@@ -90,7 +91,10 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 try {
                     // 单值只写出口那一个；双栈写全部地址，去重避免纯 IPv6 出口重复下发
                     val ips = if (single) listOf(egress.ip) else listOfNotNull(v4, v6).distinct()
-                    eoName = EdgeOneClient(cfg).add(ips)
+                    val snap = EdgeOneClient(cfg).add(ips)
+                    eoRuleId = snap.ruleId
+                    eoOriginalCondition = snap.originalCondition
+                    eoAddedIps = snap.addedIps.joinToString(",")
                 } catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
             }
             if (useEsa) {
@@ -105,7 +109,8 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 enabled = true, ip = egress.ip, egressProtocol = egress.protocol,
                 lhCidr = cidr, lhDesc = lhDesc,
                 lhCidr6 = lhCidr6, lhDesc6 = lhDesc6,
-                eoRuleName = eoName, esaRuleId = esaId,
+                eoRuleId = eoRuleId, eoOriginalCondition = eoOriginalCondition,
+                eoAddedIps = eoAddedIps, esaRuleId = esaId,
                 esaOriginalConfig = esaOriginalConfig
             ))
 
@@ -209,9 +214,19 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 try { LighthouseClient(cfg).remove(s.lhCidr6, s.lhDesc6) }
                 catch (e: Exception) { errors.add("轻量IPv6: ${e.message}"); L.e("轻量 IPv6 删除失败: ${e.message}") }
             }
-            if (s.eoRuleName.isNotBlank()) {
-                try { EdgeOneClient(cfg).remove(s.eoRuleName) }
-                catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO删除失败: ${e.message}") }
+            if (s.eoRuleId.isNotBlank() && s.eoOriginalCondition.isNotBlank()) {
+                try {
+                    EdgeOneClient(cfg).restore(
+                        EdgeOneClient.Snapshot(
+                            s.eoRuleId, s.eoOriginalCondition,
+                            s.eoAddedIps.split(',').filter { it.isNotBlank() }
+                        )
+                    )
+                } catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO还原失败: ${e.message}") }
+            } else if (s.eoRuleName.isNotBlank()) {
+                // 旧版本遗留的 App 自建规则：仅历史状态迁移时清理，新流程不会新建/删除规则
+                try { EdgeOneClient(cfg).removeLegacyTagged(s.eoRuleName) }
+                catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO旧规则清理失败: ${e.message}") }
             }
             if (s.esaRuleId.isNotBlank()) {
                 try {

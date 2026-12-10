@@ -133,8 +133,13 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_EO_ZONE, "") ?: ""
         set(v) = prefs.edit().putString(K_EO_ZONE, v).apply()
 
-    // EO 追加规则固定为「排他拦截」（not(... in...) + Deny）写死在 EdgeOneClient，
-    // 无需可配置项；旧版本残留的 eo_action / eo_priority 偏好不再读取。
+    /**
+     * EO 专属规则 ID：控制台手动建好的 IP 访问管控规则（基础访问管控，Deny + not in）。
+     * App 只在该规则 Condition 的 IP 列表里追加 / 移除临时放行 IP，不新建、不删除规则。
+     */
+    var eoRuleId: String
+        get() = prefs.getString(K_EO_RULE, "") ?: ""
+        set(v) = prefs.edit().putString(K_EO_RULE, v).apply()
 
     // 阿里云
     var aliAk: String
@@ -166,7 +171,7 @@ class SecureConfig(context: Context) {
         if (tcSecretId.isBlank() || tcSecretKey.isBlank()) return "腾讯云 SecretId/SecretKey 未配置"
         if (useCustomIp && !IpFetcher.isValidIp(customIp)) return "自定义 IP 未填写或不是合法 IPv4/IPv6"
         if (lh && lhInstanceId.isBlank()) return "轻量实例 ID 未配置"
-        if (eo && eoZoneId.isBlank()) return "EO Zone ID 未配置"
+        if (eo && (eoZoneId.isBlank() || eoRuleId.isBlank())) return "EO Zone ID / 规则 ID 未配置"
         if (esa && (aliAk.isBlank() || aliSk.isBlank() || aliSiteId.isBlank() || esaRuleId.isBlank())) return "阿里云 AK/SK/SiteId/ESA规则ID 未配置"
         return null
     }
@@ -219,6 +224,7 @@ class SecureConfig(context: Context) {
         private const val K_CUSTOM_PORTS = "custom_ports"
         private const val K_CUSTOM_PROTOCOL = "custom_protocol"
         private const val K_EO_ZONE = "eo_zone_id"
+        private const val K_EO_RULE = "eo_rule_id"
         private const val K_ALI_AK = "ali_ak"
         private const val K_ALI_SK = "ali_sk"
         private const val K_ALI_SITE = "ali_site_id"
@@ -230,7 +236,7 @@ class SecureConfig(context: Context) {
             K_USE_LH, K_USE_EO, K_USE_ESA, K_FOLLOW_EGRESS,
             K_TC_ID, K_TC_KEY, K_TC_REGION, K_LH_INSTANCE, K_LH_PORTS, K_LH_PROTOCOL,
             K_USE_CUSTOM_IP, K_CUSTOM_IP, K_CUSTOM_PORTS, K_CUSTOM_PROTOCOL,
-            K_EO_ZONE, K_ALI_AK, K_ALI_SK, K_ALI_SITE, K_ALI_REGION, K_ESA_RULE
+            K_EO_ZONE, K_EO_RULE, K_ALI_AK, K_ALI_SK, K_ALI_SITE, K_ALI_REGION, K_ESA_RULE
         )
     }
 }

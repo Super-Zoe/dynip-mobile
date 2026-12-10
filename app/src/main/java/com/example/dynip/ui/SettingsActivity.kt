@@ -119,6 +119,7 @@ class SettingsActivity : AppCompatActivity() {
         val eoCard = card("#FFF9F2", "#F5DCC3")
         sectionTitle(eoCard, "腾讯云 · EdgeOne", "#F9AB00")
         val etEoZone = field(eoCard, "EO Zone ID（zone-xxx）", cfg.eoZoneId, true)
+        val etEoRule = field(eoCard, "EO 规则 ID（控制台手动建的 IP 访问管控规则）", cfg.eoRuleId, true)
         root.addView(eoCard, cardLp())
 
         // ── ③ 阿里云 ESA ──
@@ -148,6 +149,7 @@ class SettingsActivity : AppCompatActivity() {
             cfg.tcRegion = etRegion.text.toString().trim().ifBlank { "ap-guangzhou" }
             cfg.lhInstanceId = etLhInst.text.toString().trim()
             cfg.eoZoneId = etEoZone.text.toString().trim()
+            cfg.eoRuleId = etEoRule.text.toString().trim()
             cfg.aliAk = etAliAk.text.toString().trim()
             cfg.aliSk = etAliSk.text.toString().trim()
             cfg.aliSiteId = etAliSite.text.toString().trim()

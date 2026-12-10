@@ -54,27 +54,27 @@
 | 云 | 接口 | 独立方式 | 关闭时 |
 |---|---|---|---|
 | 腾讯云轻量防火墙 | `CreateFirewallRules` / `DeleteFirewallRules` | 规则描述前缀 `DynIPMobile-`（fnOS 用的是 `DynIP-`，两者不冲突） | 按 IP+描述精确删除 |
-| 腾讯云 EdgeOne | `DescribeSecurityPolicy` / `ModifySecurityPolicy` | 追加 Name 前缀 `DynIPMobile-` 的规则，写回时保留全部原有规则 | 删除标记规则，写回后重新读取校验，失败自动回滚 |
+| 腾讯云 EdgeOne | `DescribeSecurityPolicy` / `ModifySecurityPolicy` | 按配置的规则 Id 定位已有基础访问管控规则，只在 Condition 的 IP 列表里追加临时 IP | 移除本次追加的 IP、恢复原 IP 列表；不删除规则 |
 | 阿里云 ESA | `CreateWafRule` / `DeleteWafRule` | 新建一条 `ip_access_rule`（bypass），记录返回的 Id | 按 Id 删除 |
 
 > **EO 实现方式（重要）**：腾讯云把自定义规则分为「基础访问管控」和「精准匹配规则」。基础访问管控只支持**观察（Monitor）/ 拦截（Block）**，不接受「放行（Allow）」——实测 App 传 `Allow` 会报 `InvalidParameter: 无效的参数`。因此 App 已改为与 fnOS 跑通的那条同构的**排他拦截**：
 >
 > ```
-> 条件：not (${http.request.ip} in ['当前公网 IP'])
+> 条件：not (${http.request.ip} in ['已有白名单 IP','当前公网 IP'])
 > 动作：Deny（拦截，API 取值；控制台文案为「拦截」）
 > ```
 >
 > 注意：API 层动作名是 `Deny` / `Monitor`，不是 `Block` / `Allow`；表达式没有 `not in` 操作符，「不在列表」必须写成逻辑非 `not (... in [...])`；优先级 `Priority` 范围 1~100。传错任意一项都会报 `InvalidParameter`。
 >
-> 效果：**只放行当前公网 IP，其余所有来源的访问都会被拦截**。这是产品能力限制下的等价实现，不是真正意义的「放行」动作。EO 免费版没有单条增删接口，App 只能整份覆盖写回，并带写后校验 + 失败自动回滚，不会破坏现有规则。
+> 效果：目标规则原有 IP 列表会**保留**，App 只是把当前公网 IP 追加进去，其余来源仍按该规则原有逻辑处理。与 fnOS 脚本一致，App 不再新建独立规则。EO 免费版没有单条增删接口，只能整份覆盖写回，并带写后校验 + 失败自动回滚。
 >
-> ⚠️ **副作用**：开启 EO 开关期间，其他设备、手机流量、他人访问该站点都会被拦截。因此 EO 虽为默认勾选，请确认可接受该副作用后再开启；不需要时及时关闭总开关或取消 EO 勾选。
+> 配置前提：在 EdgeOne 控制台先手动建好一条基础访问管控规则（条件为 `not ${http.request.ip} in [...]`，处置为拦截），并把它的**规则 ID**填入 App 配置页的「EO 规则 ID」。旧版本由 App 自建的 `DynIPMobile-` 规则会在首次关闭时做一次性清理。
 
 EO 免费版没有单条增删接口，只能整份覆盖写回，所以 App 写回时会：
-1. 读当前完整策略
-2. 只操作自己标记的那条规则
-3. 其他规则原样带回
-4. 写后重新读取确认标记规则状态符合预期，否则回滚到写前原文
+1. 读当前完整策略，按 `eoRuleId` 唯一定位目标规则
+2. 只替换该规则 Condition 中 `in [...]` 的 IP 列表；规则其余字段原样保留
+3. 对比写前写后的其余规则，必须字节级一致；规则条数不得变化
+4. 写后重新读取校验 IP 列表符合预期，否则回滚到写前全文
 
 ---
 
@@ -193,11 +193,11 @@ Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根�
 ## 五、使用
 
 1. 安装 APK → 打开 App → 点「配置密钥」填入：
-   - 腾讯云 SecretId / SecretKey / 轻量实例 ID / Region / EO Zone ID
+   - 腾讯云 SecretId / SecretKey / 轻量实例 ID / Region / EO Zone ID / EO 规则 ID
    - 阿里云 AccessKey ID / Secret / SiteId / ESA 规则 ID / Region
 2. 回到主页，「放行参数」卡顶部显示「公网IP」标注与当前 IP；在卡内填写端口并选择 TCP / UDP（默认 22 / TCP）；在「放行范围」勾选要管理的云（三项默认全勾选，勾选状态会保存并在下次启动时恢复）
 3. 点击放行范围卡右侧的圆形 ON 按钮 → 观察日志，三处各自成功后按钮显示 ON（关闭时点同一按钮显示 OFF）
-4. 用完再点同一按钮关闭 → 三处独立规则被删除，按钮回到 OFF
+4. 用完再点同一按钮关闭 → 轻量规则被删除，EO 目标规则恢复开启前 IP 列表、ESA 规则还原 Config，按钮回到 OFF
 
 点击「公网IP」标注或 IP 值可随时重新获取手机当前公网 IP（刷新中显示「刷新中…」，结束展示结果并提示成功/失败）。公网 IP 采用多源并发探测（国内源 + 境外源，独立短超时：连接 3s / 读取 5s / 总 8s），首个成功即取并对同批结果多数投票，5 秒内复用缓存避免重复请求；全部来源失败时展示上次成功 IP 并提示来源。自动放行时严格取实时 IP，失败不会拿旧 IP 去建规则。勾选「使用自定义 IP」后标注变为「自定义IP」，点击标注或 IP 值重新读取手填 IP 并展示，均不改动任何规则。
 
@@ -209,7 +209,7 @@ Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根�
 - **静态校验已通过**：两套云签名算法（TC3-HMAC-SHA256 / 阿里云 HMAC-SHA1）用 Python 独立复算，派生链逐字节一致；资源引用与定义一致。
 - **界面图已脱敏**：`docs/app-ui.svg` 与 `docs/egress-follow-compare.svg` 中的 IP 使用 RFC 5737 / RFC 3849 文档保留地址占位（IPv4 为 `203.0.113.x`、IPv6 为 `2001:db8::/32` 网段），实例 ID / Zone ID 用 `xxx` 占位，不含真实出口 IP 或云资源标识。历史提交中的早期示意图也已统一替换为上述保留地址，Git 全历史无真实 IP 残留；若浏览器仍显示旧值，属本地缓存，强制刷新即可。你若换成真机截图，请先自行打码，避免暴露公网 IP / 实例 ID / Zone ID。
 
-**未验证项**：真机运行、三家云的实际增删 API 调用。首次使用请先用子账号：先只勾选轻量防火墙试开关一轮，确认规则增删符合预期后，再启用 EO 和 ESA。
+**未验证项**：真机运行、三家云的实际写入/恢复 API 调用。首次使用请先用子账号：先只勾选轻量防火墙试开关一轮，确认规则增删符合预期；再在 EO 控制台手动建好目标规则并填入规则 ID，只勾选 EO 试开关一轮，确认只改该规则的 IP 列表、规则条数不变后，再启用 ESA。
 
 > 提示：仅修改 README 或 `docs/` 下的文件不会触发 APK 重新构建；改动主代码才会。
 
@@ -222,7 +222,7 @@ Gitee Go 的流水线是在网页上可视化创建，创建后会在仓库根�
 | 数据 | 存储位置 | 加密方式 |
 |---|---|---|
 | 腾讯云 SecretId / SecretKey、阿里云 AK / SK | `EncryptedSharedPreferences`（`dynip_secure`） | 键名 AES256-SIV、值 AES256-GCM，主密钥在 Android Keystore；明文不落盘 |
-| 公网 IP、CIDR、规则描述、EO 标记名、ESA 规则 ID | 普通 SharedPreferences（`dynip_rules`） | 写盘前由 `FieldCipher` 逐字段 AES-256-GCM 加密（每次随机 12 字节 IV，密文带 `v1:` 前缀）；读取时解密 |
+| 公网 IP、CIDR、规则描述、EO 规则 ID / 原始 Condition、ESA 规则 ID | 普通 SharedPreferences（`dynip_rules`） | 写盘前由 `FieldCipher` 逐字段 AES-256-GCM 加密（每次随机 12 字节 IV，密文带 `v1:` 前缀）；读取时解密 |
 
 补充措施：
 
