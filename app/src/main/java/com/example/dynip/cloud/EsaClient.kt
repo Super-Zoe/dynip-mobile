@@ -24,6 +24,8 @@ class EsaClient(private val cfg: SecureConfig) {
         private const val PHASE = "ip_access_rule"
         // IPv4 或 IPv4/CIDR，掩码纳入同一 token（先替长 token，避免残尾）
         private val IP_TOKEN = Regex("""\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?""")
+        // IPv6（含 CIDR 掩码），至少两段，仅匹配十六进制与冒号组成的串
+        private val IPV6_TOKEN = Regex("""[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:/\d{1,3})?""")
     }
 
     private fun call(action: String, params: Map<String, String>): JSONObject {
@@ -63,8 +65,9 @@ class EsaClient(private val cfg: SecureConfig) {
     /**
      * 开启：把目标规则的放行 IP 改成当前公网 IP（含可选 IPv6），返回原始 Config 供关闭还原。
      *
-     * Config 内 IP 槽位数量未知：若原有 ≥2 个不同占位 IP，则第一个填 IPv4、其余填 IPv6；
-     * 若只有 1 个槽位，则只填 IPv4（不擅自改变 Config 结构，IPv6 放行由 EO/轻量承担）。
+     * 【v2.20 修复】不再要求 Config 内 ≥2 个占位 IP。ESA 官方 IP 列表用逗号分隔，
+     * 因此把所有旧 IP 折叠为单个槽位后，统一写成 "IPv4,IPv6" 双值；
+     * 骨架校验保证除 IP 与分隔符外其它字段不变，失败则中止写入。
      */
     fun add(ip: String, ip6: String?): Snapshot {
         val ruleId = cfg.esaRuleId.trim()
@@ -84,15 +87,16 @@ class EsaClient(private val cfg: SecureConfig) {
         val normalized6 = ip6?.let { IpFetcher.normalizeIPv6(it) }
         val updated: String
         val written: List<String>
-        if (!normalized6.isNullOrBlank() && oldIps.size >= 2) {
-            updated = replaceIpsMulti(original, oldIps, listOf(ip, normalized6))
+        if (!normalized6.isNullOrBlank()) {
+            // 先把所有旧 IP 折叠成单个 v4 槽位，再在紧邻处插入 v6：
+            // 原 "1.1.1.1" 或 "1.1.1.1,2.2.2.2" → "v4,v6"，Config 骨架保持不变。
+            val collapsed = replaceIps(original, oldIps, ip)
+            updated = injectIpv6(collapsed, ip, normalized6)
             written = listOf(ip, normalized6)
+            L.n("ESA 将写入双栈 IP: $ip,$normalized6（原占位=[${oldIps.joinToString(" ")}]）")
         } else {
             updated = replaceIps(original, oldIps, ip)
             written = listOf(ip)
-            if (!normalized6.isNullOrBlank()) {
-                L.n("ESA Config 仅 1 个 IP 槽位，只写 IPv4=$ip；IPv6=$normalized6 由 EO/轻量放行")
-            }
         }
 
         // 骨架校验：抹掉所有 IP token 与逗号后应完全一致，证明只动了 IP
@@ -114,17 +118,22 @@ class EsaClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 多个旧 IP 槽位 → 按顺序分配新 IP（先替长的旧 token，避免残尾）。
-     * 例：oldIps=[1.1.1.1, 2.2.2.2]，newIps=[v4, v6] → 1.1.1.1→v4、2.2.2.2→v6。
+     * 在已折叠为单 v4 槽位的文本里，紧邻 v4 插入 IPv6（逗号分隔，ESA 官方多值格式）。
+     * 关键：不新增 JSON 引号/键，只在同一字符串值内加 ",v6"，保证 JSON 结构不变。
+     * 覆盖四种形态：表达式 {v4}、逗号串 "v4,x"、数组元素 ["v4"]、嵌套字段值。
+     * 找不到 v4 时返回原文（交给骨架校验拦截异常）。
      */
-    private fun replaceIpsMulti(text: String, oldIps: List<String>, newIps: List<String>): String {
-        var out = text
-        val ordered = oldIps.sortedByDescending { it.length }
-        for (i in ordered.indices) {
-            val replacement = if (i < newIps.size) newIps[i] else newIps.lastOrNull() ?: ""
-            out = out.replace(ordered[i], replacement)
+    private fun injectIpv6(text: String, v4: String, v6: String): String {
+        val quoted = "\"$v4\""
+        if (text.contains(quoted)) {
+            // "v4" → "v4,v6"：仍是同一个 JSON 字符串值；只替第一处，避免多处重复写 v6
+            return text.replaceFirst(quoted, "\"$v4,$v6\"")
         }
-        return out
+        val idx = text.indexOf(v4)
+        if (idx >= 0) {
+            return text.substring(0, idx + v4.length) + ",$v6" + text.substring(idx + v4.length)
+        }
+        return text
     }
 
     /**
@@ -173,10 +182,13 @@ class EsaClient(private val cfg: SecureConfig) {
         return out
     }
 
-    /** 抹掉所有 IP token 与逗号，用于骨架对比 */
+    /** 抹掉所有 IP token（IPv4 + IPv6）与逗号，用于骨架对比 */
     private fun stripIps(text: String, ips: List<String>): String {
         var out = text
+        // 先精确抹掉已知 IP（含写入的 IPv6），再兜底抹掉任意 IPv6 字面量
         for (ip in ips.sortedByDescending { it.length }) out = out.replace(ip, "")
+        val v6Tokens = IPV6_TOKEN.findAll(out).map { it.value }.distinct().toList()
+        for (ip in v6Tokens.sortedByDescending { it.length }) out = out.replace(ip, "")
         return out.replace(",", "")
     }
 }

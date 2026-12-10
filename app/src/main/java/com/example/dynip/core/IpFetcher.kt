@@ -33,7 +33,9 @@ object IpFetcher {
         "https://api.ip.sb/ip",
         "https://ipinfo.io/ip",
         "https://ifconfig.me/ip",
-        "https://icanhazip.com"
+        "https://icanhazip.com",
+        // IPv6 优先专用源：有 IPv6 出口时返回 IPv6，无 IPv6 时静默失败，不影响其它源
+        "https://api64.ipify.org"
     )
 
     /** 专用短超时客户端：纯文本探测不应沿用云 API 的 15s/30s/40s 超时 */
@@ -52,11 +54,27 @@ object IpFetcher {
     /** IPv6 候选：至少两段冒号分隔的十六进制串，配合 InetAddress 规范化校验 */
     private val ipv6Candidate = Regex("""[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}""")
 
-    /** 放行用：必须取到实时公网 IP（至少一个协议），失败抛异常；成功写入缓存 */
+    /**
+     * 放行用：必须取到实时公网 IP（至少一个协议），失败抛异常；成功写入缓存。
+     * 【v2.20 修复】探测窗口内没抓到 IPv6 时，回退到最近一次成功缓存里的 IPv6：
+     * 界面刷新那次已证明设备有 IPv6 出口，且 IPv6 前缀在会话内稳定，用它放行比漏掉 IPv6 安全。
+     */
     fun fetch(cfg: SecureConfig): IpSet {
-        val set = query()
+        var set = query(cfg.lastPublicIpv6.isNotBlank())
         if (set.v4 == null && set.v6 == null) {
             throw RuntimeException("所有 IP 服务均失败或返回非法值")
+        }
+        if (set.v6 == null) {
+            val cached6 = cfg.lastPublicIpv6.trim()
+            // 仅回退 5 分钟内获取的 IPv6，避免网络切换后放行到旧出口
+            val fresh = System.currentTimeMillis() - cfg.lastPublicIpAt < 5 * 60 * 1000L
+            val normalized = if (cached6.isBlank() || !fresh) null else normalizeIPv6(cached6)
+            if (normalized != null) {
+                L.n("放行探测未抓到 IPv6，回退 5 分钟内成功的 IPv6: $normalized")
+                set = IpSet(set.v4, normalized)
+            } else if (cached6.isNotBlank() && !fresh) {
+                L.n("缓存 IPv6 已超过 5 分钟，不用于放行（避免网络切换后放行旧出口）")
+            }
         }
         cfg.lastPublicIp = set.v4 ?: ""
         cfg.lastPublicIpv6 = set.v6 ?: ""
@@ -72,12 +90,16 @@ object IpFetcher {
         if ((cached4.isNotEmpty() || cached6.isNotEmpty()) && now - cfg.lastPublicIpAt < 5_000L) {
             return Result(IpSet(cached4.ifBlank { null }, cached6.ifBlank { null }), "缓存", true)
         }
-        val set = query()
+        val set = query(cached6.isNotBlank())
         if (set.v4 != null || set.v6 != null) {
-            cfg.lastPublicIp = set.v4 ?: ""
-            cfg.lastPublicIpv6 = set.v6 ?: ""
+            // 同样做 IPv6 缓存兜底（限 5 分钟内），保证界面与放行显示一致
+            val v6Fresh = now - cfg.lastPublicIpAt < 5 * 60 * 1000L
+            val v6 = set.v6 ?: (if (v6Fresh) cached6.ifBlank { null }?.let { normalizeIPv6(it) } else null)
+            val merged = IpSet(set.v4, v6)
+            cfg.lastPublicIp = merged.v4 ?: ""
+            cfg.lastPublicIpv6 = merged.v6 ?: ""
             cfg.lastPublicIpAt = System.currentTimeMillis()
-            return Result(set, "网络", false)
+            return Result(merged, "网络", false)
         }
         if (cached4.isNotEmpty() || cached6.isNotEmpty()) {
             return Result(
@@ -89,12 +111,15 @@ object IpFetcher {
 
     /**
      * 并发请求全部源，首个成功后收集 300ms 同批结果；
-     * IPv4 / IPv6 分别多数投票，兼容「IPv6 优先但云侧仍需要 IPv4」的场景。
+     * 【v2.20 修复】若设备曾拿到过 IPv6（ipv6Hint=true）而本批尚无 v6，再给 2s 宽限期，
+     * 让 0.8~2.8s 才返回的 IPv6 源有机会进来；纯 IPv4 设备不等待，避免无谓变慢。
+     * IPv4 / IPv6 分别多数投票。
      */
-    private fun query(): IpSet {
+    private fun query(ipv6Hint: Boolean): IpSet {
         val found4 = Collections.synchronizedList(mutableListOf<String>())
         val found6 = Collections.synchronizedList(mutableListOf<String>())
         val firstOk = CountDownLatch(1)
+        val firstV6 = CountDownLatch(1)
 
         sources.forEach { url ->
             val request = Request.Builder().url(url).build()
@@ -112,7 +137,10 @@ object IpFetcher {
                             val v6 = extractIpv6(text)
                             if (v4 != null || v6 != null) {
                                 v4?.let { x -> found4.add(x) }
-                                v6?.let { x -> found6.add(x) }
+                                v6?.let { x ->
+                                    found6.add(x)
+                                    firstV6.countDown() // 首个 IPv6 到达，可提前结束宽限期
+                                }
                                 L.n("公网 IP 来源 $url -> v4=$v4 v6=$v6")
                                 firstOk.countDown()
                             }
@@ -132,6 +160,15 @@ object IpFetcher {
             Thread.sleep(300)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
+        }
+        // 已知设备有 IPv6 出口但本批还没抓到时，给慢源额外 2s（首个 IPv6 到达即提前返回）
+        if (ipv6Hint && found6.isEmpty()) {
+            L.n("本批未抓到 IPv6，设备已知有 IPv6 出口，额外等待最多 2s")
+            try {
+                firstV6.await(2, TimeUnit.SECONDS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
 
         val winner4 = synchronized(found4) { found4.toList() }
