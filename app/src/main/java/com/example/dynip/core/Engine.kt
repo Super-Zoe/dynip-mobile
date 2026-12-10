@@ -29,26 +29,37 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             val useCustom = cfg.useCustomIp
             L.i("=== 开启：放行${if (useCustom) "自定义 IP" else "当前公网 IP"} ===")
-            // 自定义开启时用手填 IP 放行所有勾选的云；关闭时仍自动获取公网 IP
-            val ip = if (useCustom) cfg.customIp.trim() else IpFetcher.fetch(cfg)
-            L.i("${if (useCustom) "自定义 IP" else "当前公网 IP"}: $ip")
+            // 自定义开启时只用手填 IPv4；关闭时自动获取 IPv4+IPv6 双栈
+            val ipSet: IpFetcher.IpSet
+            if (useCustom) {
+                ipSet = IpFetcher.IpSet(cfg.customIp.trim(), null)
+            } else {
+                ipSet = IpFetcher.fetch(cfg)
+            }
+            val ip = ipSet.v4 ?: ipSet.v6 ?: throw RuntimeException("未获取到任何公网 IP")
+            val ip6 = if (useCustom) null else ipSet.v6
+            L.i("${if (useCustom) "自定义 IP" else "当前公网 IP"}: $ip${if (ip6 != null) " / IPv6: $ip6" else ""}")
 
-            var cidr = ""; var lhDesc = ""; var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
+            var cidr = ""; var lhDesc = ""; var lhCidr6 = ""; var lhDesc6 = ""
+            var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
             val errors = mutableListOf<String>()
 
             if (useLh) {
                 try {
-                    val r = LighthouseClient(cfg).add(ip)
-                    cidr = r.first; lhDesc = r.second
+                    val r = LighthouseClient(cfg).add(ip, ip6)
+                    r.v4?.let { cidr = it.cidr; lhDesc = it.desc }
+                    r.v6?.let { lhCidr6 = it.cidr; lhDesc6 = it.desc }
                 } catch (e: Exception) { errors.add("轻量: ${e.message}"); L.e("轻量失败: ${e.message}") }
             }
             if (useEo) {
-                try { eoName = EdgeOneClient(cfg).add(ip) }
-                catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
+                try {
+                    val ips = listOfNotNull(ip, ip6)
+                    eoName = EdgeOneClient(cfg).add(ips)
+                } catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
             }
             if (useEsa) {
                 try {
-                    val snap = EsaClient(cfg).add(ip)
+                    val snap = EsaClient(cfg).add(ip, ip6)
                     esaId = snap.ruleId; esaOriginalConfig = snap.originalConfig
                 } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
             }
@@ -56,12 +67,14 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             state.save(RuleState.State(
                 enabled = true, ip = ip,
                 lhCidr = cidr, lhDesc = lhDesc,
+                lhCidr6 = lhCidr6, lhDesc6 = lhDesc6,
                 eoRuleName = eoName, esaRuleId = esaId,
                 esaOriginalConfig = esaOriginalConfig
             ))
 
-            val msg = if (errors.isEmpty()) "已放行 $ip（轻量/EO/ESA 全部成功）"
-                      else "部分成功，IP=$ip；失败: ${errors.joinToString("; ")}"
+            val ipDesc = if (ip6 != null) "$ip / $ip6" else ip
+            val msg = if (errors.isEmpty()) "已放行 $ipDesc（轻量/EO/ESA 全部成功）"
+                      else "部分成功，IP=$ipDesc；失败: ${errors.joinToString("; ")}"
             L.i(msg)
             Result(errors.isEmpty(), msg)
         } catch (e: Exception) {
@@ -84,6 +97,10 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             if (s.lhCidr.isNotBlank()) {
                 try { LighthouseClient(cfg).remove(s.lhCidr, s.lhDesc) }
                 catch (e: Exception) { errors.add("轻量: ${e.message}"); L.e("轻量删除失败: ${e.message}") }
+            }
+            if (s.lhCidr6.isNotBlank()) {
+                try { LighthouseClient(cfg).remove(s.lhCidr6, s.lhDesc6) }
+                catch (e: Exception) { errors.add("轻量IPv6: ${e.message}"); L.e("轻量 IPv6 删除失败: ${e.message}") }
             }
             if (s.eoRuleName.isNotBlank()) {
                 try { EdgeOneClient(cfg).remove(s.eoRuleName) }

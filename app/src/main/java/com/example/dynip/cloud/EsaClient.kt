@@ -61,9 +61,12 @@ class EsaClient(private val cfg: SecureConfig) {
     }
 
     /**
-     * 开启：把目标规则的放行 IP 改成当前公网 IP，返回原始 Config 供关闭还原。
+     * 开启：把目标规则的放行 IP 改成当前公网 IP（含可选 IPv6），返回原始 Config 供关闭还原。
+     *
+     * Config 内 IP 槽位数量未知：若原有 ≥2 个不同占位 IP，则第一个填 IPv4、其余填 IPv6；
+     * 若只有 1 个槽位，则只填 IPv4（不擅自改变 Config 结构，IPv6 放行由 EO/轻量承担）。
      */
-    fun add(ip: String): Snapshot {
+    fun add(ip: String, ip6: String?): Snapshot {
         val ruleId = cfg.esaRuleId.trim()
         if (ruleId.isBlank()) throw RuntimeException("ESA 规则 ID 未配置")
 
@@ -78,10 +81,22 @@ class EsaClient(private val cfg: SecureConfig) {
             throw RuntimeException("ESA 规则 Id=$ruleId 的 Config 内没有 IP/CIDR，无法替换（请确认该规则是 IP 访问规则且已填占位 IP）")
         }
 
-        val updated = replaceIps(original, oldIps, ip)
+        val normalized6 = ip6?.let { IpFetcher.normalizeIPv6(it) }
+        val updated: String
+        val written: List<String>
+        if (!normalized6.isNullOrBlank() && oldIps.size >= 2) {
+            updated = replaceIpsMulti(original, oldIps, listOf(ip, normalized6))
+            written = listOf(ip, normalized6)
+        } else {
+            updated = replaceIps(original, oldIps, ip)
+            written = listOf(ip)
+            if (!normalized6.isNullOrBlank()) {
+                L.n("ESA Config 仅 1 个 IP 槽位，只写 IPv4=$ip；IPv6=$normalized6 由 EO/轻量放行")
+            }
+        }
 
         // 骨架校验：抹掉所有 IP token 与逗号后应完全一致，证明只动了 IP
-        val allIps = (oldIps + ip).distinct()
+        val allIps = (oldIps + written).distinct()
         if (stripIps(original, allIps) != stripIps(updated, allIps)) {
             throw RuntimeException("ESA Config 骨架校验失败，已中止写入（防止误改其他字段）")
         }
@@ -94,8 +109,22 @@ class EsaClient(private val cfg: SecureConfig) {
                 "Config" to JSONObject(updated).toString()
             )
         )
-        L.n("ESA 目标规则已放行: Id=$ruleId，原 IP=[${oldIps.joinToString(" ")}] → $ip（其余字段未动）")
+        L.n("ESA 目标规则已放行: Id=$ruleId，原 IP=[${oldIps.joinToString(" ")}] → [${written.joinToString(" ")}]（其余字段未动）")
         return Snapshot(ruleId, original)
+    }
+
+    /**
+     * 多个旧 IP 槽位 → 按顺序分配新 IP（先替长的旧 token，避免残尾）。
+     * 例：oldIps=[1.1.1.1, 2.2.2.2]，newIps=[v4, v6] → 1.1.1.1→v4、2.2.2.2→v6。
+     */
+    private fun replaceIpsMulti(text: String, oldIps: List<String>, newIps: List<String>): String {
+        var out = text
+        val ordered = oldIps.sortedByDescending { it.length }
+        for (i in ordered.indices) {
+            val replacement = if (i < newIps.size) newIps[i] else newIps.lastOrNull() ?: ""
+            out = out.replace(ordered[i], replacement)
+        }
+        return out
     }
 
     /**

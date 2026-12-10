@@ -41,10 +41,10 @@ class LighthouseClient(private val cfg: SecureConfig) {
      * 加上协议维度：切换 TCP/UDP 后不会把另一协议的旧规则误当成"已存在"而跳过新增。
      * 返回云端真实 Rule，供上层回填描述，保证关闭时能精确删除。
      */
-    private fun findOurRule(ip: String, protocol: String): Rule? {
+    private fun findOurRule(ip: String, protocol: String, prefix: Int = 32): Rule? {
         var offset = 0
         var total: Int
-        val targetCidr = "$ip/32"
+        val targetCidr = "$ip/$prefix"
         while (true) {
             val payload = """{"InstanceId":"${cfg.lhInstanceId}","Offset":$offset,"Limit":100}"""
             val resp = call("DescribeFirewallRules", payload)
@@ -72,24 +72,46 @@ class LighthouseClient(private val cfg: SecureConfig) {
         return null
     }
 
-    /** 开启：确保规则存在。返回 (cidr, desc) 供状态记录 */
-    fun add(ip: String): Pair<String, String> {
+    data class AddedRule(val cidr: String, val desc: String)
+    data class AddedRules(val v4: AddedRule?, val v6: AddedRule?)
+
+    /** 开启：确保 IPv4(/32) 与可选 IPv6(/128) 规则存在。返回两条规则供状态记录 */
+    fun add(ip: String, ip6: String?): AddedRules {
         // 端口/协议取"生效值"：自定义开关打开时用主页手填值，否则用配置页的值
         val protocol = cfg.effectiveProtocol.trim().ifBlank { "TCP" }
         val ports = cfg.effectivePorts.trim().ifBlank { "22" }
-        // 描述内嵌入协议，使 TCP/UDP 规则各自可精确识别与删除
-        val desc = "${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}".take(64)
-        val cidr = "$ip/32"
-        findOurRule(ip, protocol)?.let { existing ->
-            // 回填云端真实描述：关闭时用它精确匹配删除，避免端口/协议变更导致删不掉
-            L.n("轻量规则已存在，跳过新增: $cidr $protocol（云端描述=${existing.desc}）")
-            return cidr to existing.desc
+        // 描述内嵌协议与协议族，使 TCP/UDP、IPv4/IPv6 规则各自可精确识别与删除
+        val desc4 = "${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}".take(64)
+        val cidr4 = "$ip/32"
+
+        val v4 = findOurRule(ip, protocol)?.let { existing ->
+            L.n("轻量 IPv4 规则已存在，跳过新增: $cidr4 $protocol（云端描述=${existing.desc}）")
+            AddedRule(cidr4, existing.desc)
+        } ?: run {
+            val rule = Rule(protocol, ports, cidr4, "ACCEPT", desc4)
+            call("CreateFirewallRules", buildCreatePayload(rule))
+            L.n("轻量 IPv4 规则已新增: $cidr4 $protocol $desc4")
+            AddedRule(cidr4, desc4)
         }
-        val rule = Rule(protocol, ports, cidr, "ACCEPT", desc)
-        val payload = buildCreatePayload(rule)
-        call("CreateFirewallRules", payload)
-        L.n("轻量规则已新增: $cidr $protocol $desc")
-        return cidr to desc
+
+        val normalized6 = ip6?.let { IpFetcher.normalizeIPv6(it) }
+        val v6 = if (normalized6.isNullOrBlank()) {
+            L.n("无 IPv6 出口或未获取到，跳过轻量 IPv6 规则")
+            null
+        } else {
+            val desc6 = "${RuleState.LH_PREFIX}${protocol}_${ports.replace(",", "_")}_V6".take(64)
+            val cidr6 = "$normalized6/128"
+            findOurRule(normalized6, protocol, prefix = 128)?.let { existing ->
+                L.n("轻量 IPv6 规则已存在，跳过新增: $cidr6 $protocol（云端描述=${existing.desc}）")
+                AddedRule(cidr6, existing.desc)
+            } ?: run {
+                val rule = Rule(protocol, ports, cidr6, "ACCEPT", desc6)
+                call("CreateFirewallRules", buildCreatePayload(rule))
+                L.n("轻量 IPv6 规则已新增: $cidr6 $protocol $desc6")
+                AddedRule(cidr6, desc6)
+            }
+        }
+        return AddedRules(v4, v6)
     }
 
     /** 关闭：删除记录中的那条规则 */

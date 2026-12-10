@@ -16,8 +16,10 @@ class RuleState(context: Context) {
     data class State(
         val enabled: Boolean = false,
         val ip: String = "",
-        val lhCidr: String = "",          // 轻量新增规则的 CidrBlock
-        val lhDesc: String = "",          // 轻量新增规则的描述（含独立前缀）
+        val lhCidr: String = "",          // 轻量新增 IPv4 规则的 CidrBlock
+        val lhDesc: String = "",          // 轻量新增 IPv4 规则的描述（含独立前缀）
+        val lhCidr6: String = "",         // 轻量新增 IPv6 规则的 CidrBlock（无 IPv6 时为空）
+        val lhDesc6: String = "",         // 轻量新增 IPv6 规则的描述
         val eoRuleName: String = "",      // EO 追加规则的 Name（独立标记）
         val esaRuleId: String = "",       // ESA 目标规则 Id（控制台手动建，App 只改 IP）
         val esaOriginalConfig: String = "" // ESA 开启前该规则的原始 Config（JSON），关闭时精确还原
@@ -42,6 +44,8 @@ class RuleState(context: Context) {
                 ip = dec(j.optString("ip", "")),
                 lhCidr = dec(j.optString("lhCidr", "")),
                 lhDesc = dec(j.optString("lhDesc", "")),
+                lhCidr6 = dec(j.optString("lhCidr6", "")),
+                lhDesc6 = dec(j.optString("lhDesc6", "")),
                 eoRuleName = dec(j.optString("eoRuleName", "")),
                 esaRuleId = dec(j.optString("esaRuleId", "")),
                 esaOriginalConfig = dec(j.optString("esaOriginalConfig", ""))
@@ -57,6 +61,8 @@ class RuleState(context: Context) {
             put("ip", enc(s.ip))
             put("lhCidr", enc(s.lhCidr))
             put("lhDesc", enc(s.lhDesc))
+            put("lhCidr6", enc(s.lhCidr6))
+            put("lhDesc6", enc(s.lhDesc6))
             put("eoRuleName", enc(s.eoRuleName))
             put("esaRuleId", enc(s.esaRuleId))
             put("esaOriginalConfig", enc(s.esaOriginalConfig))

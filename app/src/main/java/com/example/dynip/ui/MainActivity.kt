@@ -421,15 +421,18 @@ class MainActivity : AppCompatActivity() {
             val ip = cfg.customIp.trim()
             if (IpFetcher.isValidIPv4(ip)) {
                 tvIp.text = ip
+                tvIp.textSize = 26f
                 if (showFeedback) Toast.makeText(this, "已刷新自定义 IP", Toast.LENGTH_SHORT).show()
             } else {
                 tvIp.text = "自定义 IP 无效"
+                tvIp.textSize = 26f
                 if (showFeedback) Toast.makeText(this, "请先填写合法的 IPv4 地址", Toast.LENGTH_SHORT).show()
             }
             return
         }
 
         tvIp.text = "刷新中…"
+        tvIp.textSize = 26f
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 try { IpFetcher.fetchForDisplay(cfg) } catch (e: Exception) { null }
@@ -437,10 +440,17 @@ class MainActivity : AppCompatActivity() {
             if (seq != ipRefreshSeq) return@launch // 过期请求不覆盖最新一次点击的结果
             if (result == null) {
                 tvIp.text = "获取失败，点击重试"
+                tvIp.textSize = 26f
                 if (showFeedback) Toast.makeText(this@MainActivity, "刷新失败，请重试", Toast.LENGTH_SHORT).show()
             } else {
-                tvIp.text = result.ip
-                L.d("界面显示公网 IP: ${result.ip}（来源 ${result.source}）")
+                val shown = when {
+                    result.ipSet.v6 != null && result.ipSet.v4 != null ->
+                        "${result.ipSet.v4}\n${result.ipSet.v6}"
+                    else -> result.display
+                }
+                tvIp.text = shown
+                tvIp.textSize = if (shown.contains("\n")) 19f else 26f
+                L.d("界面显示公网 IP: ${result.display}（v4=${result.ipSet.v4} v6=${result.ipSet.v6}，来源 ${result.source}）")
                 if (showFeedback) {
                     val tip = if (result.fromCache) "当前显示上次获取的 IP" else "已刷新公网 IP"
                     Toast.makeText(this@MainActivity, tip, Toast.LENGTH_SHORT).show()

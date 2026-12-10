@@ -61,6 +61,11 @@ class SecureConfig(context: Context) {
         get() = prefs.getString(K_LAST_PUBLIC_IP, "") ?: ""
         set(v) = prefs.edit().putString(K_LAST_PUBLIC_IP, v).apply()
 
+    /** 最近一次成功获取的公网 IPv6，仅用于界面回退，不进备份白名单 */
+    var lastPublicIpv6: String
+        get() = prefs.getString(K_LAST_PUBLIC_IP_V6, "") ?: ""
+        set(v) = prefs.edit().putString(K_LAST_PUBLIC_IP_V6, v).apply()
+
     var lastPublicIpAt: Long
         get() = prefs.getLong(K_LAST_PUBLIC_IP_AT, 0L)
         set(v) = prefs.edit().putLong(K_LAST_PUBLIC_IP_AT, v).apply()
@@ -184,6 +189,7 @@ class SecureConfig(context: Context) {
         private const val K_USE_EO = "use_eo"
         private const val K_USE_ESA = "use_esa"
         private const val K_LAST_PUBLIC_IP = "last_public_ip"
+        private const val K_LAST_PUBLIC_IP_V6 = "last_public_ip_v6"
         private const val K_LAST_PUBLIC_IP_AT = "last_public_ip_at"
         private const val K_TC_ID = "tc_secret_id"
         private const val K_TC_KEY = "tc_secret_key"

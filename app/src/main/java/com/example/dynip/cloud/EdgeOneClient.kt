@@ -87,8 +87,11 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         return fallback
     }
 
-    private fun buildRule(ip: String, name: String, arr: JSONArray): JSONObject {
-        val condition = "not \${http.request.ip} in ['$ip']"
+    private fun buildRule(ips: List<String>, name: String, arr: JSONArray): JSONObject {
+        // 官方支持 in ['v4','v6'] 多值；IPv4/IPv6/CIDR 均可作为字面量。
+        // 只放行列表内的客户端 IP，其余全部拦截。
+        val list = ips.joinToString(",") { "'$it'" }
+        val condition = "not \${http.request.ip} in [$list]"
         val template = findBasicRuleTemplate(arr)
         val rule = template?.let { JSONObject(it.toString()) } ?: JSONObject()
         rule.remove("Id")
@@ -149,8 +152,8 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         }
     }
 
-    /** 开启：追加标记规则。返回规则 Name 供状态记录。 */
-    fun add(ip: String): String {
+    /** 开启：追加标记规则。ips 至少含 IPv4，可同时含 IPv6。返回规则 Name 供状态记录。 */
+    fun add(ips: List<String>): String {
         val before = describe().toString()
         // 诊断：把 EO 读到的规则原文打出来（脱敏 IP），用于定位结构差异
         try {
@@ -165,13 +168,13 @@ class EdgeOneClient(private val cfg: SecureConfig) {
         val arr = rulesArray(JSONObject(before))
             ?: throw RuntimeException("EO 响应里没有 CustomRules.Rules，无法追加")
 
-        val name = "${RuleState.EO_PREFIX}$ip".take(64)
+        val name = "${RuleState.EO_PREFIX}${ips.first()}".take(64)
         // 幂等：已存在则跳过
         if (containsTaggedRule(arr, RuleState.EO_PREFIX)) {
             L.n("EO 标记规则已存在，先移除旧的再追加")
             removeTagged(arr)
         }
-        arr.put(buildRule(ip, name, arr))
+        arr.put(buildRule(ips, name, arr))
         write(arr, before, expectPresent = true)
         L.n("EO 标记规则已追加: $name")
         return name
