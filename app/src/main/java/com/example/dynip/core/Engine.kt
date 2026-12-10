@@ -45,8 +45,6 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 IpFetcher.chooseEgress(ipSet) ?: throw RuntimeException("未获取到任何公网 IP")
             }
             val follow = cfg.followEgressIp && !useCustom
-            // 没有 IPv4 时无论开关状态都必须走 IPv6，否则轻量会拿 IPv6 去拼 /32
-            val lhFollow = follow || v4.isNullOrBlank()
             cfg.lastEgressProtocol = egress.protocol
             L.i("当前出口协议: ${egress.protocol} → ${egress.ip}${if (follow) "（自动跟随已开启）" else "（自动跟随已关闭）"}")
 
@@ -57,7 +55,7 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             if (useLh) {
                 try {
-                    val r = LighthouseClient(cfg).add(v4.orEmpty(), v6, lhFollow)
+                    val r = LighthouseClient(cfg).add(v4.orEmpty(), v6, follow)
                     r.v4?.let { cidr = it.cidr; lhDesc = it.desc }
                     r.v6?.let { lhCidr6 = it.cidr; lhDesc6 = it.desc }
                     lhFallback = r.fallback
