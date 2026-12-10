@@ -230,6 +230,20 @@ object IpFetcher {
 
     fun isValidIPv4(ip: String): Boolean = exactIpv4.matches(ip.trim())
 
+    /**
+     * 手填 IP 的协议类型识别：IPv4 严格匹配；IPv6 必须含冒号且可被 Inet6Address 规范化。
+     * 供「使用自定义 IP」场景忽略自动跟随后，按手填 IP 的协议类型生成规则。
+     */
+    fun detectIpProtocol(raw: String): String? {
+        val v = raw.trim()
+        if (v.isEmpty()) return null
+        if (exactIpv4.matches(v)) return "IPv4"
+        if (v.contains(":") && normalizeIPv6(v) != null) return "IPv6"
+        return null
+    }
+
+    fun isValidIp(raw: String): Boolean = detectIpProtocol(raw) != null
+
     /** 合法性校验 + 规范化：供规则写入前使用 */
     fun normalizeIPv6(ip: String): String? {
         val v = ip.trim()

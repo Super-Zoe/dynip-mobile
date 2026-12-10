@@ -164,7 +164,7 @@ class SecureConfig(context: Context) {
     /** 是否已完成必要配置 */
     fun isReady(lh: Boolean, eo: Boolean, esa: Boolean): String? {
         if (tcSecretId.isBlank() || tcSecretKey.isBlank()) return "腾讯云 SecretId/SecretKey 未配置"
-        if (useCustomIp && !IpFetcher.isValidIPv4(customIp)) return "自定义 IP 未填写或不是合法 IPv4"
+        if (useCustomIp && !IpFetcher.isValidIp(customIp)) return "自定义 IP 未填写或不是合法 IPv4/IPv6"
         if (lh && lhInstanceId.isBlank()) return "轻量实例 ID 未配置"
         if (eo && eoZoneId.isBlank()) return "EO Zone ID 未配置"
         if (esa && (aliAk.isBlank() || aliSk.isBlank() || aliSiteId.isBlank() || esaRuleId.isBlank())) return "阿里云 AK/SK/SiteId/ESA规则ID 未配置"

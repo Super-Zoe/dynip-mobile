@@ -359,12 +359,12 @@ class MainActivity : AppCompatActivity() {
             cfg.lhProtocol = if (id == rbRuleUdp.id) "UDP" else "TCP"
         }
 
-        // 自定义 IP：开启时校验 IPv4；输入合法即落盘并刷新显示
+        // 自定义 IP：开启时校验 IPv4/IPv6；输入合法即落盘并刷新显示
         cbUseCustom.setOnCheckedChangeListener { _, checked ->
-            if (checked && !IpFetcher.isValidIPv4(etCustomIp.text.toString().trim())) {
+            if (checked && !IpFetcher.isValidIp(etCustomIp.text.toString().trim())) {
                 cbUseCustom.isChecked = false
                 updateIpLabel()
-                Toast.makeText(this, "请先填写合法的 IPv4 地址", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "请先填写合法的 IPv4 或 IPv6 地址", Toast.LENGTH_SHORT).show()
                 return@setOnCheckedChangeListener
             }
             cfg.useCustomIp = checked
@@ -373,7 +373,7 @@ class MainActivity : AppCompatActivity() {
         }
         afterText(etCustomIp) { s ->
             val ip = s?.toString()?.trim().orEmpty()
-            if (IpFetcher.isValidIPv4(ip)) {
+            if (IpFetcher.isValidIp(ip)) {
                 cfg.customIp = ip
                 if (cfg.useCustomIp) refreshPublicIp()
             }
@@ -427,7 +427,7 @@ class MainActivity : AppCompatActivity() {
      */
     private fun updateIpLabel() {
         tvIpLabel.text = when {
-            cfg.useCustomIp -> "自定义IP"
+            cfg.useCustomIp -> "自定义IP · ${IpFetcher.detectIpProtocol(cfg.customIp) ?: "IPv4"}"
             cfg.followEgressIp && currentEgressProtocol.isNotBlank() -> "公网IP · $currentEgressProtocol"
             else -> "公网IP"
         }
@@ -443,18 +443,19 @@ class MainActivity : AppCompatActivity() {
         updateIpLabel()
         val seq = ++ipRefreshSeq
         if (cfg.useCustomIp) {
-            currentEgressProtocol = "IPv4"
-            cfg.lastEgressProtocol = "IPv4"
-            updateIpLabel()
             val ip = cfg.customIp.trim()
-            if (IpFetcher.isValidIPv4(ip)) {
-                tvIp.text = ip
+            // 自定义 IP 忽略自动跟随结果，按其协议类型标注并展示单个地址
+            currentEgressProtocol = IpFetcher.detectIpProtocol(ip).orEmpty()
+            cfg.lastEgressProtocol = currentEgressProtocol
+            updateIpLabel()
+            if (IpFetcher.isValidIp(ip)) {
+                tvIp.text = if (currentEgressProtocol == "IPv6") IpFetcher.normalizeIPv6(ip) ?: ip else ip
                 tvIp.textSize = 26f
-                if (showFeedback) Toast.makeText(this, "已刷新自定义 IP", Toast.LENGTH_SHORT).show()
+                if (showFeedback) Toast.makeText(this, "已刷新自定义 IP（$currentEgressProtocol）", Toast.LENGTH_SHORT).show()
             } else {
                 tvIp.text = "自定义 IP 无效"
                 tvIp.textSize = 26f
-                if (showFeedback) Toast.makeText(this, "请先填写合法的 IPv4 地址", Toast.LENGTH_SHORT).show()
+                if (showFeedback) Toast.makeText(this, "请先填写合法的 IPv4 或 IPv6 地址", Toast.LENGTH_SHORT).show()
             }
             return
         }

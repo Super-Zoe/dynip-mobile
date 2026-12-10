@@ -29,24 +29,46 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             val useCustom = cfg.useCustomIp
             L.i("=== 开启：放行${if (useCustom) "自定义 IP" else "当前公网 IP"} ===")
-            // 自定义开启时只用手填 IPv4；否则自动获取 IPv4+IPv6 双栈
+            // 自定义 IP 忽略自动跟随结果，按其协议类型拆分；否则自动获取 IPv4+IPv6 双栈
             val ipSet: IpFetcher.IpSet
             if (useCustom) {
-                ipSet = IpFetcher.IpSet(cfg.customIp.trim(), null)
+                val raw = cfg.customIp.trim()
+                val proto = IpFetcher.detectIpProtocol(raw)
+                    ?: throw RuntimeException("自定义 IP 不是合法 IPv4/IPv6: $raw")
+                ipSet = if (proto == "IPv6") {
+                    IpFetcher.IpSet(null, IpFetcher.normalizeIPv6(raw))
+                } else {
+                    IpFetcher.IpSet(raw, null)
+                }
             } else {
                 ipSet = IpFetcher.fetch(cfg)
             }
-            val v4 = ipSet.v4
-            val v6 = if (useCustom) null else ipSet.v6?.let { IpFetcher.normalizeIPv6(it) }?.takeIf { !it.isNullOrBlank() }
-            // 出口协议判定：有 IPv6 就跟 IPv6，否则回退 IPv4；自定义 IP 固定按 IPv4
+            val v4 = ipSet.v4?.trim()?.takeIf { IpFetcher.isValidIPv4(it) }
+            val v6 = ipSet.v6?.let { IpFetcher.normalizeIPv6(it) }?.takeIf { !it.isNullOrBlank() }
+
+            // 出口判定：自定义按手填协议；自动模式有 IPv6 就跟 IPv6，否则回退 IPv4
             val egress = if (useCustom) {
-                IpFetcher.Egress("IPv4", cfg.customIp.trim())
+                val proto = IpFetcher.detectIpProtocol(cfg.customIp.trim())
+                    ?: throw RuntimeException("自定义 IP 协议类型无法识别")
+                IpFetcher.Egress(proto, if (proto == "IPv6") v6!! else v4!!)
             } else {
                 IpFetcher.chooseEgress(ipSet) ?: throw RuntimeException("未获取到任何公网 IP")
             }
-            val follow = cfg.followEgressIp && !useCustom
-            cfg.lastEgressProtocol = egress.protocol
-            L.i("当前出口协议: ${egress.protocol} → ${egress.ip}${if (follow) "（自动跟随已开启）" else "（自动跟随已关闭）"}")
+            // 单值 = 自定义 IP 或自动跟随开启；双栈 = 未勾选自动跟随（仅自动 IP）
+            val single = useCustom || cfg.followEgressIp
+            val mode = if (single) "单值(${egress.protocol})" else "双栈(IPv4+IPv6)"
+            cfg.lastEgressProtocol = if (single) egress.protocol else ""
+            L.i("写入模式: $mode${if (useCustom) "（自定义 IP，忽略自动跟随）" else ""}，出口 ${egress.protocol} → ${egress.ip}")
+
+            // 单值按出口协议取一个值；双栈保留完整 v4/v6（ESA 内部仍优先 IPv6）
+            val lhIp = if (single && egress.protocol == "IPv6") "" else v4.orEmpty()
+            val lhIp6 = when {
+                single && egress.protocol == "IPv6" -> egress.ip
+                single -> null
+                else -> v6
+            }
+            val esaIp = lhIp
+            val esaIp6 = lhIp6
 
             var cidr = ""; var lhDesc = ""; var lhCidr6 = ""; var lhDesc6 = ""
             var eoName = ""; var esaId = ""; var esaOriginalConfig = ""
@@ -55,7 +77,10 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
 
             if (useLh) {
                 try {
-                    val r = LighthouseClient(cfg).add(v4.orEmpty(), v6, follow)
+                    val r = LighthouseClient(cfg).add(
+                        lhIp, lhIp6,
+                        if (single) LighthouseClient.WriteMode.SINGLE else LighthouseClient.WriteMode.DUAL
+                    )
                     r.v4?.let { cidr = it.cidr; lhDesc = it.desc }
                     r.v6?.let { lhCidr6 = it.cidr; lhDesc6 = it.desc }
                     lhFallback = r.fallback
@@ -63,15 +88,15 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             }
             if (useEo) {
                 try {
-                    // EO 官方支持双栈，仍写入全部地址；去重避免纯 IPv6 出口时重复下发同一地址
-                    val ips = if (useCustom) listOf(egress.ip) else listOfNotNull(v4, v6).distinct()
+                    // 单值只写出口那一个；双栈写全部地址，去重避免纯 IPv6 出口重复下发
+                    val ips = if (single) listOf(egress.ip) else listOfNotNull(v4, v6).distinct()
                     eoName = EdgeOneClient(cfg).add(ips)
                 } catch (e: Exception) { errors.add("EO: ${e.message}"); L.e("EO失败: ${e.message}") }
             }
             if (useEsa) {
                 try {
-                    // ESA 实现保持原样：单值规则优先写 IPv6，否则写 IPv4
-                    val snap = EsaClient(cfg).add(v4.orEmpty(), v6)
+                    // 单值按出口协议；双栈保留原有单值逻辑（EsaClient 内部优先 IPv6）
+                    val snap = EsaClient(cfg).add(esaIp, esaIp6)
                     esaId = snap.ruleId; esaOriginalConfig = snap.originalConfig
                 } catch (e: Exception) { errors.add("ESA: ${e.message}"); L.e("ESA失败: ${e.message}") }
             }
@@ -84,12 +109,12 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
                 esaOriginalConfig = esaOriginalConfig
             ))
 
-            val ipDesc = "${egress.protocol} ${egress.ip}"
+            val ipDesc = "$mode 出口=$egress.ip"
             val msg = when {
                 errors.isNotEmpty() && lhFallback.isNotBlank() ->
-                    "部分成功，出口=$ipDesc；轻量回退: $lhFallback；失败: ${errors.joinToString("; ")}"
+                    "部分成功，$ipDesc；轻量回退: $lhFallback；失败: ${errors.joinToString("; ")}"
                 errors.isNotEmpty() ->
-                    "部分成功，出口=$ipDesc；失败: ${errors.joinToString("; ")}"
+                    "部分成功，$ipDesc；失败: ${errors.joinToString("; ")}"
                 lhFallback.isNotBlank() ->
                     "已放行 $ipDesc，但轻量: $lhFallback（EO/ESA 成功）"
                 else -> "已放行 $ipDesc（轻量/EO/ESA 全部成功）"
@@ -131,8 +156,9 @@ class Engine(private val cfg: SecureConfig, private val state: RuleState) {
             var lhFallback = ""
             if (cfg.useLh) {
                 try {
-                    val v6 = if (egress.protocol == "IPv6") egress.ip else null
-                    val r = lh.add(ipSet.v4.orEmpty(), v6, followEgress = true)
+                    val lhIp = if (egress.protocol == "IPv6") "" else ipSet.v4.orEmpty()
+                    val lhIp6 = if (egress.protocol == "IPv6") egress.ip else null
+                    val r = lh.add(lhIp, lhIp6, LighthouseClient.WriteMode.SINGLE)
                     r.v4?.let { newCidr = it.cidr; newDesc = it.desc }
                     r.v6?.let { newCidr6 = it.cidr; newDesc6 = it.desc }
                     lhFallback = r.fallback

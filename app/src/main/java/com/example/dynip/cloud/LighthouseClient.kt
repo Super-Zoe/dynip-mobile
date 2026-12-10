@@ -4,8 +4,9 @@ import com.example.dynip.core.*
 
 /**
  * 腾讯云轻量防火墙：新增/删除「App 独立前缀」规则，与 fnOS 的 DynIP- 完全隔离。
- * 开启：新增一条 DynIPMobile-<ports> 规则放行当前 IP/32
- * 关闭：按记录精确删除这一条
+ * 单值模式（自动跟随开启 / 自定义 IP）：按出口协议新增一条规则（IPv4 用 /32，IPv6 用 Ipv6CidrBlock）。
+ * 双栈模式（自动跟随关闭）：v4、v6 各新增一条规则。
+ * 关闭：按记录精确删除这两类规则。
  */
 class LighthouseClient(private val cfg: SecureConfig) {
 
@@ -121,48 +122,77 @@ class LighthouseClient(private val cfg: SecureConfig) {
      * 任一种成功即写入 IPv6 并返回；全部被拒则回退 IPv4 /32 并如实提示。
      * 未探测到 IPv6 时直接写 IPv4 /32（探测不到 IPv6 的回退处理）。
      */
-    fun add(ip: String, ip6: String?, followEgress: Boolean = false): AddedRules {
-        // 端口/协议取"生效值"：自定义开关打开时用主页手填值，否则用配置页的值
+    /** 轻量写入模式：SINGLE=按出口协议写单值；DUAL=v4/v6 各写一条 */
+    enum class WriteMode { SINGLE, DUAL }
+
+    /**
+     * 按模式写规则：
+     * - SINGLE（自动跟随开启 / 使用自定义 IP）：出口 IPv6 写 v6 单值（四格式尝试，
+     *   全失败且能拿到 IPv4 时回退并如实提示）；出口 IPv4 或未探测到 v6 写 v4 /32。
+     * - DUAL（自动跟随关闭）：v4 /32 与 v6（Ipv6CidrBlock）各写一条，v6 四格式尝试，
+     *   v6 失败如实记录但不影响 v4。
+     * IPv4 用 CidrBlock、IPv6 用 Ipv6CidrBlock（互斥），由 ruleJson 按 isV6 选择。
+     */
+    fun add(ip: String, ip6: String?, mode: WriteMode = WriteMode.SINGLE): AddedRules {
         val protocol = cfg.effectiveProtocol.trim().ifBlank { "TCP" }
         val ports = cfg.effectivePorts.trim().ifBlank { "22" }
         val chosen6 = ip6?.let { IpFetcher.normalizeIPv6(it) }?.takeIf { it.isNotBlank() }
+        val v4 = ip.trim()
 
-        if (followEgress && chosen6 != null) {
-            val candidates = linkedMapOf<String, String>()
-            candidates["$chosen6/128"] = "/128"
-            candidates[chosen6] = "裸地址"
-            ipv6Prefix64(chosen6)?.let { candidates[it] = "/64" }
-            // /60 取前 60 位（第 4 段高 4 位保留），文档示例 FF05:B5::/60
-            ipv6Prefix64(chosen6)?.let { p64 ->
-                candidates[p64.substringBefore("/") + "/60"] = "/60"
-            }
-
-            val failures = mutableListOf<String>()
-            for ((cidr6, label) in candidates) {
-                try {
-                    val v6 = ensureRule(cidr6, protocol, ports, isV6 = true)
-                    L.n("轻量已按当前出口协议写入 IPv6（$label）: $cidr6 $protocol")
-                    return AddedRules(null, v6)
-                } catch (e: Exception) {
-                    L.e("轻量 IPv6 写入失败（$label cidr=$cidr6）: ${e.message}")
-                    failures.add("$label=${e.message}")
+        if (mode == WriteMode.DUAL) {
+            var v4Rule: AddedRule? = null
+            var v6Rule: AddedRule? = null
+            var fallback = ""
+            if (v4.isNotBlank()) v4Rule = ensureRule("$v4/32", protocol, ports, isV6 = false)
+            if (chosen6 != null) {
+                val (rule, failures) = tryWriteV6(chosen6, protocol, ports)
+                if (rule != null) {
+                    v6Rule = rule
+                } else {
+                    fallback = "轻量 IPv6 所有格式均被拒绝，双栈仅保留 IPv4 /32；" + failures.joinToString("；")
+                    L.e(fallback)
                 }
             }
-            // 四种格式全被拒：如实回退 IPv4，并把错误码带给上层提示
-            val reason = "轻量 IPv6 所有格式均被拒绝，已回退 IPv4 /32（$ip）；" + failures.joinToString("；")
-            L.e(reason)
-            val v4 = ensureRule("$ip/32", protocol, ports, isV6 = false)
-            return AddedRules(v4, null, reason)
-        } else if (chosen6 == null) {
-            L.n("未探测到 IPv6，轻量跟随出口协议回退写入 IPv4 /32: $ip")
-            val v4 = ensureRule("$ip/32", protocol, ports, isV6 = false)
-            return AddedRules(v4, null)
-        } else {
-            L.n("自动跟随关闭：轻量保持 IPv4 /32；IPv6 放行由 EdgeOne / ESA 承担")
+            if (v4Rule == null && v6Rule == null) throw RuntimeException("轻量双栈无可写入的公网 IP")
+            L.n("轻量双栈写入完成: v4=${v4Rule?.cidr ?: "无"} v6=${v6Rule?.cidr ?: "无"}")
+            return AddedRules(v4Rule, v6Rule, fallback)
         }
 
-        val v4 = ensureRule("$ip/32", protocol, ports, isV6 = false)
-        return AddedRules(v4, null)
+        // SINGLE：出口判定优先 v6，这里保持一致
+        if (chosen6 != null) {
+            val (rule, failures) = tryWriteV6(chosen6, protocol, ports)
+            if (rule != null) return AddedRules(null, rule)
+            if (v4.isNotBlank()) {
+                val reason = "轻量 IPv6 所有格式均被拒绝，已回退 IPv4 /32（$v4）；" + failures.joinToString("；")
+                L.e(reason)
+                return AddedRules(ensureRule("$v4/32", protocol, ports, isV6 = false), null, reason)
+            }
+            throw RuntimeException("轻量 IPv6 所有格式均被拒绝且无 IPv4 可回退：" + failures.joinToString("；"))
+        }
+        if (v4.isBlank()) throw RuntimeException("轻量无可用公网 IP 可写")
+        L.n("出口为 IPv4，轻量写入 IPv4 /32: $v4")
+        return AddedRules(ensureRule("$v4/32", protocol, ports, isV6 = false), null)
+    }
+
+    /** 依次尝试 IPv6 四种来源格式，返回首个成功的规则与全部失败原因 */
+    private fun tryWriteV6(chosen6: String, protocol: String, ports: String): Pair<AddedRule?, List<String>> {
+        val candidates = linkedMapOf<String, String>()
+        candidates["$chosen6/128"] = "/128"
+        candidates[chosen6] = "裸地址"
+        ipv6Prefix64(chosen6)?.let { candidates[it] = "/64" }
+        ipv6Prefix64(chosen6)?.let { p64 -> candidates[p64.substringBefore("/") + "/60"] = "/60" }
+        val failures = mutableListOf<String>()
+        for ((cidr6, label) in candidates) {
+            try {
+                val rule = ensureRule(cidr6, protocol, ports, isV6 = true)
+                L.n("轻量已写入 IPv6（$label）: $cidr6 $protocol")
+                return Pair(rule, failures)
+            } catch (e: Exception) {
+                L.e("轻量 IPv6 写入失败（$label cidr=$cidr6）: ${e.message}")
+                failures.add("$label=${e.message}")
+            }
+        }
+        return Pair(null, failures)
     }
 
     /** 确保单条规则存在：已存在则复用云端描述，否则新建；描述带 v6 后缀便于精确删除 */
