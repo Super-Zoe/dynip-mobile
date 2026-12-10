@@ -201,10 +201,10 @@ class EdgeOneClient(private val cfg: SecureConfig) {
 
         L.d("EO 读到的规则原文(脱敏): ${maskIps(arr.toString())}")
         L.n("EO 目标规则 Id=$ruleId：现有 ${oldIps.size} 个 IP，追加 ${ips.size} 个 → 共 ${merged.size} 个")
-        write(newArr, before, backupOthers) { readArr ->
+        write(newArr, before, backupOthers, { readArr ->
             val ridx = findRuleIndex(readArr, ruleId)
             ridx >= 0 && extractIps(readArr.optJSONObject(ridx)?.optString("Condition", "").orEmpty()) == merged
-        }
+        }, targetId = ruleId)
         L.n("EO 已在规则 Id=$ruleId 追加放行 IP（其他规则未改动）")
         // 只记录本次真正新增的 IP：原本就在白名单里的值不能被撤销
         return Snapshot(ruleId, originalCondition, ips.distinct().filter { it !in oldIps })
