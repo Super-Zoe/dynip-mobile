@@ -7,3 +7,10 @@ local.properties
 .externalNativeBuild/
 .cxx/
 captures/
+
+# 签名材料与工具临时文件，禁止提交
+signing/
+*.p12
+*.jks
+*.keystore
+*.miora
